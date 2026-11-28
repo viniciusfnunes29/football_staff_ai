@@ -1,0 +1,7 @@
+
+agno[telegram]
+openai
+chromadb
+pypdf
+requests
+python-dotenv
