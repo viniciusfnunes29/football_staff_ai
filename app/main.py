@@ -1,141 +1,161 @@
 
-import os
-import requests
-
 from dotenv import load_dotenv
 
-from app.integrations.football_api import FootballAPI
-from app.database.database import Database
+# Carrega as variáveis antes de importar os agentes
+load_dotenv()
 
+from app.agents.team import team
+
+
+# CONFIGURAÇÕES ================================================
+
+USER_ID = "staff_bahia"
+
+SESSION_ATENDIMENTO = "football-staff-atendimento"
+SESSION_DEMO = "football-staff-demonstracao"
+
+
+# ATENDIMENTO ================================================
+
+def iniciar_atendimento():
+
+    print("\nFootball Staff AI - Atendimento")
+    print("Digite 'sair' para voltar ao menu.")
+
+    while True:
+
+        mensagem = input("\nVocê: ").strip()
+
+        if mensagem.lower() in ["sair", "/sair", "0"]:
+            break
+
+        if not mensagem:
+            continue
+
+        try:
+            team.print_response(
+                mensagem,
+                user_id=USER_ID,
+                session_id=SESSION_ATENDIMENTO,
+                add_history_to_context=True,
+                stream=True,
+                show_member_responses=False,
+                debug_mode=False
+            )
+
+        except Exception as error:
+            print(f"\nErro durante o atendimento: {error}")
+
+
+# DEMONSTRAÇÃO ================================================
+
+def executar_demonstracao():
+
+    print("\nIniciando demonstração integrada...")
+    print("Essa operação pode levar alguns minutos.\n")
+
+    prompt = """
+    A comissão técnica do Bahia precisa avaliar três opções
+    para a posição de volante no Brasileirão 2024.
+
+    COMPETIÇÃO:
+    - Liga ID: 71
+    - Temporada: 2024
+
+    ETAPA 1 - SCOUT
+
+    Consulte o banco SQLite e encontre três jogadores
+    que atuaram como meio-campistas.
+
+    Apresente:
+    - Nome
+    - Equipe
+    - Idade
+    - Minutos jogados
+    - Nota média
+    - Passes-chave
+    - Desarmes
+    - Interceptações
+
+    ETAPA 2 - ANALISTA TÁTICO
+
+    Avalie os jogadores encontrados pelo Scout.
+
+    Consulte os dados disponíveis no SQLite e utilize
+    os critérios metodológicos do RAG.
+
+    Separe dados objetivos, interpretações e limitações.
+
+    ETAPA 3 - MANAGER
+
+    Consolide as análises e apresente uma recomendação
+    preliminar para a comissão técnica.
+
+    Não tome decisões definitivas de contratação.
+
+    ETAPA 4 - SECRETÁRIO
+
+    Após concluir a análise, solicite ao Secretário
+    o envio de uma mensagem pelo Telegram comunicando
+    que a avaliação preliminar foi concluída.
+
+    Não crie compromissos no Google Calendar.
+
+    REGRAS:
+    - Não invente jogadores ou estatísticas.
+    - Utilize os dados reais do banco.
+    - Informe quando não encontrar informações suficientes.
+    - Responda em português brasileiro.
+    """
+
+    try:
+        team.print_response(
+            prompt,
+            user_id=USER_ID,
+            session_id=SESSION_DEMO,
+            add_history_to_context=True,
+            stream=True,
+            show_member_responses=True,
+            debug_mode=False
+        )
+
+    except Exception as error:
+        print(f"\nErro na demonstração: {error}")
+
+
+# MENU PRINCIPAL ==============================================
 
 def main():
 
-    load_dotenv()
+    while True:
 
-    league_id = int(os.getenv("FOOTBALL_LEAGUE_ID"))
-    season = int(os.getenv("FOOTBALL_SEASON"))
+        print("\n" + "=" * 50)
+        print("             FOOTBALL STAFF AI")
+        print("       SISTEMA MULTIAGENTE DE FUTEBOL")
+        print("=" * 50)
 
-    football_api = FootballAPI()
-    db = Database()
+        print("\n1 - Iniciar atendimento com a comissão técnica")
+        print("2 - Executar demonstração integrada")
+        print("0 - Encerrar aplicação")
 
-    # Temporariamente, vamos testar somente o Bahia.
-    # Quando tudo funcionar, altere para False.
-    ONLY_BAHIA = True
+        opcao = input("\nSelecione uma opção: ").strip()
 
-    try:
+        if opcao == "1":
+            iniciar_atendimento()
 
-        # 1. Buscar os clubes da competição
-        teams = football_api.get_teams_by_league(
-            league_id,
-            season
-        )
+        elif opcao == "2":
+            executar_demonstracao()
 
-        if ONLY_BAHIA:
-            teams = [team for team in teams if team["id"] == 118]
+        elif opcao == "0":
+            print("\nFootball Staff AI encerrado.")
+            break
 
-        print(f"Clubes encontrados: {len(teams)}")
-
-        # 2. Percorrer os clubes
-        for team in teams:
-
-            team_id = team["id"]
-            team_name = team["name"]
-
-            print(f"\nProcessando: {team_name}")
-
-            # 3. Verificar se já foi importado
-            if db.is_team_imported(team_id, league_id, season):
-                print("Clube já importado. Pulando...")
-                continue
-
-            try:
-
-                # 4. Cadastrar/atualizar o clube
-                team_data = {
-                    "id": team_id,
-                    "name": team_name,
-                    "country": team.get("country") or "Brazil",
-                    "founded": team.get("founded"),
-                    "venue": team.get("venue"),
-                    "city": team.get("city"),
-                    "capacity": team.get("capacity")
-                }
-
-                db.insert_team(team_data)
-
-                # 5. Buscar jogadores desse clube
-                players = football_api.get_players(
-                    team_id,
-                    league_id,
-                    season
-                )
-
-                if players is None:
-                    players = []
-
-                # 6. Inserir jogadores e estatísticas
-                for player in players:
-
-                    db.insert_player(player)
-
-                    stats_data = player.copy()
-
-                    stats_data.update({
-                        "team_id": team_id,
-                        "league_id": league_id,
-                        "season": season
-                    })
-
-                    db.insert_player_statistics(stats_data)
-
-                # 7. Registrar importação concluída
-                db.mark_team_import_status(
-                    team_id,
-                    league_id,
-                    season,
-                    "success",
-                    len(players)
-                )
-
-                print(
-                    f"{team_name}: {len(players)} jogadores importados."
-                )
-
-            except requests.exceptions.HTTPError as e:
-
-                status_code = e.response.status_code if e.response is not None else None
-
-                print(f"Erro HTTP ao importar {team_name}: {e}")
-
-                db.mark_team_import_status(
-                    team_id,
-                    league_id,
-                    season,
-                    "error",
-                    last_error=str(e)
-                )
-
-                # Se atingiu o limite por minuto,
-                # não adianta continuar consultando a API.
-                if status_code == 429:
-                    print("Limite da API atingido. Interrompendo importação.")
-                    break
-
-            except Exception as e:
-
-                print(f"Erro ao importar {team_name}: {e}")
-
-                db.mark_team_import_status(
-                    team_id,
-                    league_id,
-                    season,
-                    "error",
-                    last_error=str(e)
-                )
-
-    finally:
-        db.close()
+        else:
+            print("\nOpção inválida. Tente novamente.")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n\nFootball Staff AI encerrado.")

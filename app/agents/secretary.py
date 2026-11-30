@@ -1,19 +1,26 @@
 from agno.agent import Agent
 from agno.models.ollama import Ollama
-
 from app.knowledge.knowledge_base import knowledge
 
+from app.tools.google_calendar import criar_evento, listar_eventos, cancelar_evento, editar_evento
+from app.tools.telegram import enviar_mensagem_telegram
+from app.database.agno_storage import agno_db
 # AGENTE SECRETÁRIO ================================================
 
 agent = Agent(
     id="secretary_football",
     name="Secretário",
     role="Organiza agenda, compromissos e comunicação da comissão técnica.",
-model=Ollama(
-    id="qwen2.5:7b",
-    host="http://localhost:11434",
-    api_key=None
-),
+    model=Ollama(id="qwen2.5:7b", host="http://localhost:11434", api_key=None),
+    tools=[criar_evento, listar_eventos, cancelar_evento, editar_evento, enviar_mensagem_telegram],
+    db=agno_db,
+    user_id="staff_bahia",
+    session_id="secretary-memory-test",
+    add_history_to_context=True,
+    num_history_runs=3,
+    enable_agentic_memory=True,
+
+
     instructions="""
 
     Você é o secretário da comissão técnica do Football Staff AI,
@@ -61,6 +68,15 @@ model=Ollama(
     - Quando uma decisão depender do Manager ou
     da gestão do clube, apresente-a como uma
     pendência para deliberação.
+    MEMÓRIA DE LONGO PRAZO:
+
+    - Preserve informações relevantes e duradouras sobre a
+    organização e as atividades da comissão técnica.
+    - Registre decisões, diretrizes e preferências permanentes
+    quando forem informadas pelo usuário.
+    - Não armazene informações temporárias como memórias permanentes.
+    - Não invente informações para preencher a memória.
+    - Não armazene tokens, senhas ou credenciais.
 """,
 
     knowledge=knowledge,
@@ -71,20 +87,17 @@ model=Ollama(
 
 
 if __name__ == "__main__":
+
     agent.print_response(
-        """A comissão técnica do Bahia precisa realizar uma reunião
-para discutir a possível contratação de um volante.
+    """
+    Como as análises de scouting devem apresentar
+    dados estatísticos e critérios metodológicos?
 
-Elabore uma pauta de reunião contendo:
+    Considere as diretrizes permanentes do projeto.
+    """,
+    user_id="staff_bahia",
+    session_id="memory-test-2"
+)
 
-1. Objetivo da reunião.
-2. Assuntos que devem ser discutidos.
-3. Informações que precisam ser apresentadas pelo Scout.
-4. Informações que precisam ser apresentadas pelo Analista Tático.
-5. Decisões que precisam ser tomadas.
-6. Encaminhamentos e tarefas posteriores.
-
-Organize a pauta de forma profissional e objetiva.
-Não invente datas ou horários.
-Responda em português brasileiro."""
-    )
+print("\nMEMÓRIAS REGISTRADAS:")
+print(agent.get_user_memories(user_id="staff_bahia"))

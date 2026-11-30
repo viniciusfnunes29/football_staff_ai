@@ -1,0 +1,7 @@
+from app.tools.google_calendar import cancelar_evento
+
+resultado = cancelar_evento(
+    event_id="hq9shmi3shlbtb9s1k1c9ge9p4"
+)
+
+print(resultado)

@@ -1,5 +1,6 @@
 from agno.agent import Agent
 from agno.models.ollama import Ollama
+from app.database.player_database import buscar_jogadores, consultar_jogador
 
 from app.knowledge.knowledge_base import knowledge
 
@@ -16,6 +17,7 @@ model=Ollama(
     host="http://localhost:11434",
     api_key=None
 ),
+tools=[buscar_jogadores, consultar_jogador],
 
     instructions="""
     Você é um agente especializado em scouting de futebol.
@@ -109,6 +111,13 @@ REGRAS DE CONFIABILIDADE:
 - Nunca apresente estimativas ou exemplos fictícios
   como se fossem informações reais.
 
+- Utilize as ferramentas de consulta ao SQLite para obter
+  dados reais dos jogadores.
+- Não invente estatísticas ou informações cadastrais.
+- Utilize o RAG para fundamentar critérios metodológicos.
+- Diferencie dados encontrados de interpretações próprias.
+- Informe quando não encontrar dados suficientes.
+- Considere a temporada e a competição dos registros.
 - Responda sempre em português brasileiro.
 
     """,
@@ -124,35 +133,10 @@ REGRAS DE CONFIABILIDADE:
 if __name__ == "__main__":
  agent.print_response(
     """
-Elabore um perfil metodológico para avaliar a contratação
-de um volante pelo Esporte Clube Bahia.
+Busque cinco volantes do Brasileirão 2024.
+Apresente nome, equipe, idade, minutos, nota média,
+passes-chave, desarmes e interceptações.
 
-Apresente:
-
-1. Características técnicas.
-2. Características táticas.
-3. Características físicas.
-4. Características psicológicas.
-5. Indicadores de desempenho relevantes.
-6. Critérios obrigatórios e desejáveis.
-
-Para cada dimensão, explique o que deve ser observado.
-
-Utilize os documentos da base de conhecimento.
-
-IMPORTANTE:
-
-Não apresente nomes de jogadores.
-Não invente estatísticas.
-Não crie candidatos fictícios.
-Não faça recomendações de contratação de jogadores específicos.
-
-O objetivo é construir uma metodologia de avaliação,
-não realizar uma análise de mercado.
-
-Diferencie informações fundamentadas nos documentos
-de interpretações aplicadas à posição de volante.
-
-Responda em português brasileiro.
+Utilize o banco SQLite. Não invente informações.
     """
 )

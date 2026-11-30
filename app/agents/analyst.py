@@ -1,6 +1,8 @@
 from agno.agent import Agent
 from agno.models.ollama import Ollama
 from app.knowledge.knowledge_base import knowledge
+from app.database.player_database import buscar_jogadores, consultar_jogador
+
 
 # AGENTE ANALISTA ================================================
 
@@ -13,6 +15,7 @@ model=Ollama(
     host="http://localhost:11434",
     api_key=None
 ),
+tools=[buscar_jogadores, consultar_jogador],
 instructions="""
 Você é um analista tático especializado em futebol.
 
@@ -34,6 +37,14 @@ Quando não houver dados suficientes, informe essa limitação.
 
 Diferencie avaliações conceituais de análises baseadas em
 estatísticas reais.
+
+- Utilize as ferramentas de consulta ao SQLite para obter
+  dados reais dos jogadores.
+- Não invente estatísticas ou informações cadastrais.
+- Utilize o RAG para fundamentar critérios metodológicos.
+- Diferencie dados encontrados de interpretações próprias.
+- Informe quando não encontrar dados suficientes.
+- Considere a temporada e a competição dos registros.
 """,
     
     knowledge=knowledge,
@@ -45,20 +56,9 @@ estatísticas reais.
 
 if __name__ == "__main__":
     agent.print_response(
-       """A comissão técnica do Bahia procura um volante
-que tenha capacidade de participar da construção de jogadas
-e também ofereça proteção defensiva.
+       """Analise os dados estatísticos de um dos jogadores encontrados
+no banco de dados.
 
-Explique quais características técnicas e táticas
-devem ser observadas nessa avaliação.
-
-Apresente:
-1. Comportamentos que devem ser observados.
-2. Indicadores quantitativos relevantes.
-3. Aspectos que exigem observação qualitativa.
-4. Limitações de uma avaliação baseada apenas em estatísticas.
-
-Utilize a base de conhecimento.
-Não invente dados de jogadores.
-Responda em português brasileiro."""
+Utilize os critérios metodológicos disponíveis no RAG.
+Separe dados objetivos, interpretação tática e limitações."""
     )   
