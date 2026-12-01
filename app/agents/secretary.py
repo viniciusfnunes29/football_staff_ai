@@ -14,11 +14,10 @@ agent = Agent(
     model=Ollama(id="qwen2.5:7b", host="http://localhost:11434", api_key=None),
     tools=[criar_evento, listar_eventos, cancelar_evento, editar_evento, enviar_mensagem_telegram],
     db=agno_db,
-    user_id="staff_bahia",
-    session_id="secretary-memory-test",
     add_history_to_context=True,
     num_history_runs=3,
     enable_agentic_memory=True,
+    add_memories_to_context=True,
 
 
     instructions="""
@@ -77,6 +76,8 @@ agent = Agent(
     - Não armazene informações temporárias como memórias permanentes.
     - Não invente informações para preencher a memória.
     - Não armazene tokens, senhas ou credenciais.
+    - Preserve os user_id e session_id fornecidos pela aplicação; não
+      use identificadores fixos para todas as conversas.
 """,
 
     knowledge=knowledge,
@@ -84,20 +85,3 @@ agent = Agent(
     search_knowledge=False,
     markdown=True
 )
-
-
-if __name__ == "__main__":
-
-    agent.print_response(
-    """
-    Como as análises de scouting devem apresentar
-    dados estatísticos e critérios metodológicos?
-
-    Considere as diretrizes permanentes do projeto.
-    """,
-    user_id="staff_bahia",
-    session_id="memory-test-2"
-)
-
-print("\nMEMÓRIAS REGISTRADAS:")
-print(agent.get_user_memories(user_id="staff_bahia"))

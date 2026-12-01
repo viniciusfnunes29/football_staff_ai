@@ -2,12 +2,17 @@
 import sqlite3
 import unicodedata
 from pathlib import Path
+from typing import Optional, Tuple
+
+from agno.run import RunContext
 
 
 # CONFIGURAÇÕES ================================================
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = PROJECT_ROOT / "football_staff_ai.db"
+DEFAULT_SEASON = 2024
+DEFAULT_LEAGUE_ID = 71
 
 
 # CONEXÃO COM O BANCO ==========================================
@@ -63,6 +68,34 @@ def normalizar_posicao(posicao: str) -> str:
     return equivalencias.get(posicao, posicao)
 
 
+def formatar_valor(valor) -> str:
+    return "Não disponível" if valor is None else str(valor)
+
+
+def resolver_escopo(
+    temporada: int,
+    liga_id: int,
+    run_context: Optional[RunContext]
+) -> Tuple[int, int]:
+    dependencias = getattr(run_context, "dependencies", None) or {}
+    escopo = dependencias.get("football_scope")
+    if escopo is None:
+        return temporada, liga_id
+
+    if not isinstance(escopo, dict):
+        raise ValueError("A dependência football_scope precisa ser um objeto.")
+
+    try:
+        temporada = int(escopo["season"])
+        liga_id = int(escopo["league_id"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(
+            "football_scope precisa informar season e league_id inteiros."
+        ) from error
+
+    return temporada, liga_id
+
+
 # FORMATAR RESULTADOS ==========================================
 
 def formatar_jogador(jogador) -> str:
@@ -70,43 +103,44 @@ def formatar_jogador(jogador) -> str:
         f"\nJogador: {jogador['name']}\n"
         f"ID: {jogador['player_id']}\n"
         f"Equipe: {jogador['team']}\n"
-        f"Posição: {jogador['position'] or 'Não disponível'}\n"
-        f"Idade: {jogador['age'] or 'Não disponível'}\n"
-        f"Nacionalidade: {jogador['nationality'] or 'Não disponível'}\n"
+        f"Posição registrada: {formatar_valor(jogador['position'])}\n"
+        f"Idade: {formatar_valor(jogador['age'])}\n"
+        f"Nacionalidade: {formatar_valor(jogador['nationality'])}\n"
         f"Temporada: {jogador['season']}\n"
         f"Competição ID: {jogador['league_id']}\n"
-        f"Partidas: {jogador['appearances'] or 0}\n"
-        f"Titularidades: {jogador['starts'] or 0}\n"
-        f"Minutos: {jogador['minutes'] or 0}\n"
-        f"Nota média: {jogador['rating'] or 'Não disponível'}\n"
-        f"Gols: {jogador['goals'] or 0}\n"
-        f"Assistências: {jogador['assists'] or 0}\n"
-        f"Finalizações: {jogador['shots_total'] or 0}\n"
-        f"Finalizações no alvo: {jogador['shots_on'] or 0}\n"
-        f"Passes: {jogador['passes_total'] or 0}\n"
-        f"Passes-chave: {jogador['passes_key'] or 0}\n"
-        f"Precisão de passe: {jogador['passes_accuracy'] or 'Não disponível'}\n"
-        f"Desarmes: {jogador['tackles_total'] or 0}\n"
-        f"Interceptações: {jogador['tackles_interceptions'] or 0}\n"
-        f"Duelos: {jogador['duels_total'] or 0}\n"
-        f"Duelos ganhos: {jogador['duels_won'] or 0}\n"
-        f"Dribles tentados: {jogador['dribbles_attempts'] or 0}\n"
-        f"Dribles certos: {jogador['dribbles_success'] or 0}\n"
+        f"Partidas: {formatar_valor(jogador['appearances'])}\n"
+        f"Titularidades: {formatar_valor(jogador['starts'])}\n"
+        f"Minutos: {formatar_valor(jogador['minutes'])}\n"
+        f"Nota média: {formatar_valor(jogador['rating'])}\n"
+        f"Gols: {formatar_valor(jogador['goals'])}\n"
+        f"Assistências: {formatar_valor(jogador['assists'])}\n"
+        f"Finalizações: {formatar_valor(jogador['shots_total'])}\n"
+        f"Finalizações no alvo: {formatar_valor(jogador['shots_on'])}\n"
+        f"Passes: {formatar_valor(jogador['passes_total'])}\n"
+        f"Passes-chave: {formatar_valor(jogador['passes_key'])}\n"
+        f"Precisão de passe: {formatar_valor(jogador['passes_accuracy'])}\n"
+        f"Desarmes: {formatar_valor(jogador['tackles_total'])}\n"
+        f"Interceptações: {formatar_valor(jogador['tackles_interceptions'])}\n"
+        f"Duelos: {formatar_valor(jogador['duels_total'])}\n"
+        f"Duelos ganhos: {formatar_valor(jogador['duels_won'])}\n"
+        f"Dribles tentados: {formatar_valor(jogador['dribbles_attempts'])}\n"
+        f"Dribles certos: {formatar_valor(jogador['dribbles_success'])}\n"
     )
 
 
 # BUSCAR JOGADORES =============================================
 
 def buscar_jogadores(
-    posicao: str = "",
-    idade_minima: int = None,
-    idade_maxima: int = None,
-    equipe: str = "",
-    temporada: int = 2024,
-    liga_id: int = 71,
-    minutos_minimos: int = 0,
-    nome: str = "",
-    limite: int = 10
+    posicao: Optional[str] = "",
+    idade_minima: Optional[int] = None,
+    idade_maxima: Optional[int] = None,
+    equipe: Optional[str] = "",
+    temporada: Optional[int] = DEFAULT_SEASON,
+    liga_id: Optional[int] = DEFAULT_LEAGUE_ID,
+    minutos_minimos: Optional[int] = 0,
+    nome: Optional[str] = "",
+    limite: Optional[int] = 10,
+    run_context: Optional[RunContext] = None
 ) -> str:
     """
     Busca jogadores no banco de dados do Brasileirão.
@@ -118,6 +152,20 @@ def buscar_jogadores(
 
     Utilize apenas os dados efetivamente encontrados no banco.
     """
+
+    if temporada is None:
+        temporada = DEFAULT_SEASON
+    if liga_id is None:
+        liga_id = DEFAULT_LEAGUE_ID
+    if limite is None:
+        limite = 10
+
+    temporada, liga_id = resolver_escopo(temporada, liga_id, run_context)
+    posicao = posicao or ""
+    equipe = equipe or ""
+    nome = nome or ""
+    if minutos_minimos is None:
+        minutos_minimos = 0
 
     sql = """
         SELECT
@@ -161,6 +209,7 @@ def buscar_jogadores(
     """
 
     parametros = [temporada, liga_id, minutos_minimos]
+    posicao_solicitada = normalizar_texto(posicao.strip())
 
     if posicao.strip():
         posicao = normalizar_posicao(posicao)
@@ -209,6 +258,13 @@ def buscar_jogadores(
             f"Competição ID: {liga_id} | Temporada: {temporada}"
         ]
 
+        if posicao_solicitada == "volante":
+            resposta.append(
+                "Limitação de posição: o banco registra a categoria genérica "
+                "'Midfielder'; esses dados não identificam quais jogadores "
+                "atuaram especificamente como volante."
+            )
+
         for jogador in jogadores:
             resposta.append(formatar_jogador(jogador))
 
@@ -229,9 +285,10 @@ def buscar_jogadores(
 # CONSULTAR JOGADOR ============================================
 
 def consultar_jogador(
-    nome: str,
-    temporada: int = 2024,
-    liga_id: int = 71
+    nome: Optional[str] = None,
+    temporada: Optional[int] = DEFAULT_SEASON,
+    liga_id: Optional[int] = DEFAULT_LEAGUE_ID,
+    run_context: Optional[RunContext] = None
 ) -> str:
     """
     Consulta informações e estatísticas de um jogador específico.
@@ -239,8 +296,15 @@ def consultar_jogador(
     Informe o nome do jogador e a temporada desejada.
     """
 
-    if not nome.strip():
+    if not nome or not nome.strip():
         return "Informe o nome do jogador."
+
+    if temporada is None:
+        temporada = DEFAULT_SEASON
+    if liga_id is None:
+        liga_id = DEFAULT_LEAGUE_ID
+
+    temporada, liga_id = resolver_escopo(temporada, liga_id, run_context)
 
     sql = """
         SELECT
@@ -295,11 +359,12 @@ def consultar_jogador(
         if not jogadores:
             return (
                 f"Nenhum registro encontrado para '{nome}' "
-                f"na temporada {temporada}."
+                f"na competição {liga_id}, temporada {temporada}."
             )
 
         resposta = [
-            f"Registros encontrados para: {nome}"
+            f"Registros encontrados para: {nome}",
+            f"Competição ID: {liga_id} | Temporada: {temporada}"
         ]
 
         for jogador in jogadores:

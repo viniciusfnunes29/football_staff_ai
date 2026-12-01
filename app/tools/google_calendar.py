@@ -23,6 +23,9 @@ SCOPES = [
 ]
 
 TIMEZONE = "America/Bahia"
+TELEGRAM_SUCCESS_PREFIX = (
+    "Mensagem enviada com sucesso pelo Telegram! ID da mensagem:"
+)
 
 
 # AUTENTICAÇÃO ================================================
@@ -177,6 +180,9 @@ def criar_evento(
         inicio = parse_datetime(data_inicio)
         fim = parse_datetime(data_fim)
 
+        if inicio <= datetime.now(inicio.tzinfo):
+            return "Erro: a reunião precisa ser marcada para uma data futura."
+
         if fim <= inicio:
             return "Erro: o término deve ser posterior ao início."
 
@@ -230,6 +236,12 @@ def criar_evento(
             calendarId="primary",
             body=evento
         ).execute()
+        if not isinstance(criado, dict) or not criado.get("id"):
+            return (
+                "O Google Calendar não confirmou o ID do evento. "
+                "Verifique a agenda antes de tentar novamente."
+            )
+
         mensagem = (
                 "⚽ FOOTBALL STAFF AI\n\n"
                 "📅 Nova reunião agendada!\n\n"
@@ -240,11 +252,15 @@ def criar_evento(
                 f"Link: {criado.get('htmlLink')}"
             )
 
-        try:
-            resultado_telegram = enviar_mensagem_telegram(mensagem)
-            
-        except Exception as error:
-            resultado_telegram = f"Falha na notificação: {error}"
+        resultado_telegram = enviar_mensagem_telegram(mensagem)
+
+        if resultado_telegram.startswith(TELEGRAM_SUCCESS_PREFIX):
+            status_telegram = f"Notificação Telegram confirmada: {resultado_telegram}"
+        else:
+            status_telegram = (
+                "A reunião foi criada, mas a notificação Telegram não foi "
+                f"confirmada: {resultado_telegram}"
+            )
 
         return (
             "Reunião criada com sucesso!\n"
@@ -252,7 +268,7 @@ def criar_evento(
             f"Início: {format_event_time(criado)}\n"
             f"Link: {criado.get('htmlLink')}\n"
             f"ID: {criado.get('id')}"
-            f"\nNotificação Telegram: {resultado_telegram}"
+            f"\n{status_telegram}"
         )
 
     except (ValueError, FileNotFoundError) as error:

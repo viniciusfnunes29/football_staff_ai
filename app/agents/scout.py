@@ -1,5 +1,6 @@
 from agno.agent import Agent
 from agno.models.ollama import Ollama
+from app.database.agno_storage import agno_db
 from app.database.player_database import buscar_jogadores, consultar_jogador
 
 from app.knowledge.knowledge_base import knowledge
@@ -12,12 +13,15 @@ agent = Agent(
     name="Scout",
     role="Identifica, avalia e compara jogadores para possíveis contratações.",
 
-model=Ollama(
-    id="qwen2.5:7b",
-    host="http://localhost:11434",
-    api_key=None
-),
-tools=[buscar_jogadores, consultar_jogador],
+    model=Ollama(
+        id="qwen2.5:7b",
+        host="http://localhost:11434",
+        api_key=None
+    ),
+    tools=[buscar_jogadores, consultar_jogador],
+    db=agno_db,
+    add_history_to_context=True,
+    num_history_runs=3,
 
     instructions="""
     Você é um agente especializado em scouting de futebol.
@@ -117,7 +121,12 @@ REGRAS DE CONFIABILIDADE:
 - Utilize o RAG para fundamentar critérios metodológicos.
 - Diferencie dados encontrados de interpretações próprias.
 - Informe quando não encontrar dados suficientes.
-- Considere a temporada e a competição dos registros.
+- Use exatamente a competição e temporada solicitadas; informe-as
+  explicitamente em todas as consultas e respostas. Nunca substitua
+  uma temporada por outra quando não houver resultados.
+- A API-Football registra a posição genérica "Midfielder". Não a
+  apresente como função específica de volante; informe essa limitação.
+- Preserve valores ausentes como "Não disponível", nunca como zero.
 - Responda sempre em português brasileiro.
 
     """,
