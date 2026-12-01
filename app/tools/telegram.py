@@ -51,24 +51,33 @@ def enviar_mensagem_telegram(mensagem: str) -> str:
             json=payload,
             timeout=20
         )
+        response.raise_for_status()
 
         data = response.json()
 
-        if not data.get("ok"):
+        if not isinstance(data, dict):
+            return "Erro ao enviar mensagem: resposta inválida do Telegram."
+
+        if data.get("ok") is not True:
             return (
                 "Erro ao enviar mensagem: "
-                f"{data.get('description', 'Erro desconhecido.')}"
+                f"{data.get('description', 'resposta não confirmada.')}"
             )
 
-        message_id = data["result"]["message_id"]
+        result = data.get("result")
+        if not isinstance(result, dict) or result.get("message_id") is None:
+            return "Erro ao enviar mensagem: confirmação sem ID da mensagem."
 
         return (
             "Mensagem enviada com sucesso pelo Telegram! "
-            f"ID da mensagem: {message_id}"
+            f"ID da mensagem: {result['message_id']}"
         )
 
     except requests.RequestException as error:
-        return f"Erro de comunicação com Telegram: {error}"
+        return (
+            "Erro de comunicação com Telegram: "
+            f"{type(error).__name__}."
+        )
 
     except ValueError:
         return "Erro: resposta inválida recebida do Telegram."
