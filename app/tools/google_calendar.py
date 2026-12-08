@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -41,9 +42,25 @@ def get_calendar_service():
     if not credentials or not credentials.valid:
 
         if credentials and credentials.expired and credentials.refresh_token:
-            credentials.refresh(Request())
+            try:
+                credentials.refresh(Request())
+            except RefreshError as error:
+                autorizacao_invalida = any(
+                    isinstance(detalhe, dict)
+                    and detalhe.get("error") == "invalid_grant"
+                    for detalhe in error.args
+                )
+                if not autorizacao_invalida:
+                    raise
 
-        else:
+                # Só substitui o arquivo depois que o novo consentimento concluir.
+                credentials = None
+                print(
+                    "Google Calendar: a autorização salva expirou ou foi revogada. "
+                    "Conclua a nova autorização no navegador para continuar."
+                )
+
+        if not credentials or not credentials.valid:
             if not CREDENTIALS_FILE.exists():
                 raise FileNotFoundError(
                     "Arquivo credentials.json não encontrado."
@@ -53,7 +70,7 @@ def get_calendar_service():
                 str(CREDENTIALS_FILE), SCOPES
             )
 
-            credentials = flow.run_local_server(port=0)
+            credentials = flow.run_local_server(port=0, prompt="consent")
 
         TOKEN_FILE.write_text(
             credentials.to_json(),

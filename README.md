@@ -133,6 +133,32 @@ separadamente o resultado da notificação.
 Mantenha `.env`, `credentials.json` e `token.json` locais; eles estão no
 `.gitignore` e não devem ser compartilhados.
 
+### Autorização do Google expirada (`invalid_grant`)
+
+Se o Google recusar a renovação com `invalid_grant`, a autorização salva
+em `token.json` precisa ser refeita. O programa avisa no terminal e abre
+o mesmo fluxo de consentimento usado no primeiro acesso. Escolha a conta
+cuja agenda será usada e conclua a autorização no navegador. O arquivo
+só é substituído depois que esse fluxo termina com sucesso; mantenha
+`credentials.json` na raiz do projeto.
+
+Para preparar a autorização antes de iniciar os agentes, execute na raiz
+do projeto, com a `.venv` ativa:
+
+```powershell
+python -c "from app.tools.google_calendar import get_calendar_service; get_calendar_service(); print('Autorizacao do Google Calendar pronta.')"
+```
+
+Esse comando prepara a autorização e o cliente da API. A consulta dos
+compromissos continua sendo feita por `listar_eventos`, no teste com o
+Secretário. Outros erros de renovação não provocam novo consentimento
+automaticamente nem substituem o token salvo.
+
+Uma causa possível é o aplicativo estar configurado como **External** e
+**Testing** no Google Cloud: nesse caso, os refresh tokens para os escopos
+de agenda expiram em sete dias. Veja a
+[documentação de expiração do Google OAuth](https://developers.google.com/identity/protocols/oauth2#expiration).
+
 ## Atendimento livre preservado
 
 O modo anterior, com Manager, Scout, Analista e Secretário no `Team`,
