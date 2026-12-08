@@ -162,6 +162,10 @@ venv.bak/
 #json files
 token.json
 credentials.json
+*.db-shm
+*.db-wal
+*.sqlite3-shm
+*.sqlite3-wal
 
 # Conda environments
 conda-meta/
@@ -225,3 +229,4 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+

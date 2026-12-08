@@ -1,88 +1,212 @@
 # Football Staff AI
 
-Protótipo acadêmico de comissão técnica multiagente com Agno 3.2.1, Ollama
-(Qwen 2.5 7B), SQLite, RAG local, Google Calendar e Telegram.
+Protótipo acadêmico de uma comissão técnica de futebol com Agno 3.2.1,
+Ollama, SQLite, RAG local, Google Calendar e Telegram. O menu principal
+prioriza uma demonstração guiada: o Scout busca candidatos e o Analista
+Tático recomenda um deles usando os dados e os documentos recuperados.
 
-## Requisitos
+## O que a demonstração apresenta
 
-- Python 3.10 ou superior.
-- Ollama instalado e em execução, com o modelo `qwen2.5:7b` disponível.
-- Credenciais Telegram para enviar notificações.
-- Credenciais Google OAuth apenas para tarefas do Calendar.
+| Requisito do trabalho | Como aparece no fluxo |
+| --- | --- |
+| Multiagentes | Scout e Analista Tático são agentes Agno com responsabilidades distintas, executados em sequência. |
+| Banco de dados | O Scout chama uma ferramenta que consulta o SQLite de jogadores. |
+| RAG | O programa recupera critérios dos documentos locais no Chroma e os fornece ao Analista. |
+| Tools | A consulta do Scout é uma tool do Agno; as ferramentas de agenda e mensagem executam ações reais quando confirmadas. |
+| Agenda e mensagens | A reunião é criada no Google Calendar e sua notificação é enviada ao chat Telegram configurado. |
+
+Na demonstração, o Python coordena as etapas. O Scout encerra sua execução
+após a ferramenta de consulta; o Analista faz uma seleção com justificativa
+e referências aos trechos recebidos. A agenda reutiliza diretamente as
+funções disponíveis ao Secretário, depois da confirmação no terminal.
+Não há uma chamada adicional ao modelo para redigir o agendamento.
+
+O caminho normal da recomendação usa duas chamadas ao modelo, sem o ciclo
+de delegação do Manager. O tempo depende do computador e do modelo; a
+primeira consulta também pode carregar os modelos locais. Não é necessário
+reimportar jogadores nem reindexar documentos a cada execução.
 
 ## Instalação
 
-No diretório raiz do repositório, crie e ative um ambiente virtual e instale
-as dependências:
+Use Python 3.10 ou superior e instale o [Ollama](https://ollama.com/download).
+Na raiz do projeto, em PowerShell:
 
 ```powershell
 py -3.10 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-```
-
-Crie o arquivo local de configuração a partir do modelo e preencha somente
-as integrações que pretende usar:
-
-```powershell
+ollama pull qwen2.5:7b
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Não compartilhe nem versione `.env`, `credentials.json` ou `token.json`.
-O banco SQLite de jogadores e os arquivos existentes de histórico, vetores
-e documentos são mantidos pelo projeto. A inicialização normal não importa
-novamente os jogadores nem recria esses dados.
+Deixe o Ollama em execução. Se ele não estiver iniciado pelo aplicativo,
+execute `ollama serve` em outro terminal.
 
-## Iniciar a aplicação
+O `.env.example` configura o modelo `qwen2.5:7b` e o servidor local
+`http://localhost:11434`. `OLLAMA_MODEL` e `OLLAMA_HOST` permitem alterar
+essas configurações da demonstração. Se escolher outro modelo, ele precisa
+suportar chamadas de ferramentas e respostas estruturadas; teste o fluxo
+antes da apresentação.
 
-Inicie o Ollama e execute, a partir da raiz:
+Os extras do Agno incluem leitura de PDF e persistência SQLite. O SDK
+`openai` também é instalado porque o módulo de Ollama do Agno 3.2.1 importa
+classes que dependem dele. A demonstração continua usando Ollama local e
+não exige `OPENAI_API_KEY`. O pacote `tzdata` fornece os dados de fuso
+horário necessários em sistemas como Windows.
+
+## Começar pelos testes simples
 
 ```powershell
 python -m app.main
 ```
 
-Menu:
+| Opção | O que informar | O que observar |
+| --- | --- | --- |
+| **1 — Recomendar jogador** | Posição, por exemplo `volante`, e mínimo de minutos; Enter aceita `900`. | Candidatos consultados pelo Scout, seleção do Analista, justificativa, fontes e limitações. |
+| **2 — Perguntar sobre critérios/tática** | `Quais critérios usar para avaliar um volante?` | Uma resposta fundamentada nos trechos recuperados dos documentos. |
+| **3 — Consultar jogador no SQLite** | `Éverton Ribeiro` ou `Lucas Moura`. | Dados disponíveis na temporada, sem usar o modelo nem serviços externos. |
+| **4 — Agendar última recomendação** | Data futura, horário e duração. | Confirmação antes da criação e resultados separados para Calendar e Telegram. |
+| **5 — Exemplos** | Selecione a opção para ver sugestões. | Entradas curtas para ensaiar cada parte. |
+| **0 — Sair** | — | Encerramento da aplicação. |
 
-1. Atendimento persistente com a comissão técnica.
-2. Fluxo integrado de scouting e reunião. Informe a posição; o Scout lista
-   até três jogadores do SQLite e o Analista escolhe um nome dessa lista,
-   consultando novamente os dados e o RAG. A lista é ordenada por nota média
-   e minutos, não por adequação comprovada à função tática. Informe a data,
-   horário e duração da reunião e confirme antes da criação. O Secretário
-   usa o Calendar para verificar conflitos, criar o evento e enviar a
-   notificação pelo Telegram. A aplicação diferencia falha no Calendar de
-   falha na notificação. Eventos são criados no calendário principal; não
-   são enviados convites a participantes.
-3. Encerrar.
+A opção 4 reutiliza a última recomendação bem-sucedida da execução atual;
+não chama Scout e Analista novamente. Uma nova tentativa de recomendação
+limpa o resultado anterior para evitar agendar o candidato de uma busca
+que já foi substituída. Sair do programa encerra essa seleção do menu.
 
-O histórico usa `user_id` estável e sessões distintas para atendimento,
-Scout e Analista. A síntese do Manager usa os dados retornados pelo SQLite.
-A seleção do Analista é gerada pelo modelo e validada apenas para confirmar
-que o nome consta na lista do Scout; a justificativa não possui validação
-semântica automática. Confira a tabela de fatos antes de decisões esportivas.
-A base RAG é consultada localmente junto com os dados do SQLite; não é
-necessário reingerir os documentos a cada inicialização.
+Veja o [roteiro de apresentação](docs/roteiro_demo.md) para uma sequência
+completa, incluindo o que explicar à professora em cada etapa.
 
-## Importação e manutenção dos dados
+## Escopo dos dados e da recomendação
+
+O banco incluído no projeto é uma cópia importada da API-Football para o
+**Brasileirão 2024, competição 71**. As consultas da demonstração usam esse
+recorte; não representam uma consulta ao elenco ou ao mercado atual.
+
+A pré-seleção considera a categoria ampla da API, o mínimo de minutos e
+ordenação por nota média, seguida de minutos. Para um jogador com mais de
+um registro de clube no mesmo escopo, usa a passagem com mais minutos e
+mantém esse clube explícito. A lista contém jogadores distintos por ID.
+As estatísticas de clubes diferentes não são somadas.
+
+`Midfielder` reúne meias e volantes; `Defender` reúne zagueiros e laterais;
+`Attacker` reúne atacantes de funções diferentes. Essas categorias não
+comprovam a função tática específica. Valores ausentes continuam sendo
+exibidos como "Não disponível". Se os filtros não encontrarem candidatos,
+o programa informa a ausência sem trocar a temporada ou completar a lista
+com nomes inventados.
+
+A seleção do modelo é validada contra os IDs retornados pelo banco e as
+referências disponíveis no prompt. Isso valida a identidade do candidato
+e a existência das fontes citadas; a correção semântica da justificativa
+ainda deve ser conferida. A recomendação é preliminar e não confirma
+disponibilidade para contratação, preço, contrato ou adequação tática.
+
+## Configurar Google Calendar e Telegram
+
+As opções de consulta e análise não precisam de credenciais de agenda ou
+mensagens. Para usar a opção 4:
+
+1. No Google Cloud, habilite a **Google Calendar API** e configure a tela
+   de consentimento OAuth. Crie um cliente OAuth do tipo **aplicativo para
+   computador/desktop**. Salve o JSON baixado como `credentials.json` na
+   raiz do projeto. Siga o [guia oficial do Google](https://developers.google.com/workspace/calendar/api/quickstart/python).
+2. Na primeira operação de agenda, autorize a conta no navegador. O
+   programa cria `token.json` para reutilizar e renovar essa autorização.
+3. Crie um bot pelo [BotFather](https://t.me/BotFather), envie uma mensagem
+   a ele e preencha `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` no `.env`.
+   O utilitário `python get_telegram_chat_id.py` consulta as atualizações
+   do bot para identificar o chat; ele acessa o Telegram de verdade.
+4. Faça um ensaio com uma reunião de teste em um horário futuro livre.
+   Confira o resumo e só confirme quando quiser criar o evento e enviar
+   a mensagem.
+
+Os eventos são criados na agenda principal da conta Google autorizada,
+com fuso `America/Bahia`. A mensagem vai ao chat configurado. O evento é
+uma reunião da comissão para avaliar o jogador; não envia convite ao
+atleta nem inclui participantes automaticamente.
+
+Se o Calendar confirmar a criação, mas o Telegram falhar, a reunião já
+existe. Confira a agenda antes de repetir a operação. O programa informa
+separadamente o resultado da notificação.
+
+Mantenha `.env`, `credentials.json` e `token.json` locais; eles estão no
+`.gitignore` e não devem ser compartilhados.
+
+## Atendimento livre preservado
+
+O modo anterior, com Manager, Scout, Analista e Secretário no `Team`,
+continua disponível:
+
+```powershell
+python -m app.main --livre
+```
+
+Esse modo permite delegação e histórico de conversa, mas pode exigir mais
+chamadas ao modelo. O menu guiado não carrega o `Team` para abrir a tela
+inicial. As variáveis `OLLAMA_MODEL` e `OLLAMA_HOST` acima configuram a
+demonstração; os agentes do modo livre conservam suas configurações.
+
+## Importação e manutenção
 
 A aplicação principal não executa importação da API-Football. A integração
-de importação está em `app/integrations/football_api.py`; execute qualquer
-rotina de importação explicitamente e apenas quando necessário. Não apague
-nem recrie `football_staff_ai.db`, `data/agno.db`, `data/vector_db` ou
-`data/documents`.
+está em `app/integrations/football_api.py`; as variáveis `API_FOOTBALL_KEY`
+e `URL_API_FOOTBALL` só são necessárias para rotinas explícitas de
+importação. Preserve `football_staff_ai.db`, `data/agno.db`,
+`data/vector_db` e `data/documents`.
 
-Para reindexar documentos, use `python -m app.knowledge.ingest` somente se
-necessário; isso não faz parte da inicialização normal.
+A base vetorial e os documentos são mantidos separados. Editar um PDF ou
+Markdown não atualiza automaticamente o conteúdo já indexado. Nesta
+branch, `perfil_bahia.md` foi alinhado ao recorte de 2024. O comando padrão
+preserva documentos que já existem no índice:
+
+```powershell
+python -m app.knowledge.ingest
+```
+
+Para atualizar o conteúdo de documentos já indexados, use explicitamente:
+
+```powershell
+python -m app.knowledge.ingest --atualizar
+```
+
+Essa opção faz upsert na coleção existente; não apaga nem recria o banco.
+Ela deve ser usada durante a preparação da base quando houver edições,
+inclusive para incorporar a nova versão de `perfil_bahia.md`.
+Confirme os trechos recuperados depois da ingestão. Ela não faz parte da
+inicialização nem é necessária a cada apresentação. A demonstração requer
+um índice com conteúdo recuperável; não substitui uma busca vazia por uma
+resposta sem fonte.
+
+O RAG usa o modelo de embeddings
+`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, que é
+separado do modelo de linguagem configurado em `OLLAMA_MODEL`. Preserve
+essa configuração ao reutilizar a base existente. Se o índice tiver sido
+criado com outro modelo de embeddings, confira a compatibilidade antes
+de atualizar: `--atualizar` não converte automaticamente a configuração
+de um índice antigo.
 
 ## Verificações locais
 
-Execute os testes automatizados sem chamar serviços externos:
+Execute apenas a suíte automatizada de `tests/`:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Os scripts de integração manuais na raiz podem acessar serviços reais:
-`test_telegram.py` envia mensagem; `test_google_calendar.py` consulta a agenda;
-`test_create_calendar_event.py` e `test_edit_calendar` alteram eventos.
-Não os execute como parte dos testes automatizados.
+Os testes usam serviços simulados e bancos temporários. Eles verificam
+filtros, validações, fluxo do menu e confirmações, sem comprovar a qualidade
+da resposta do modelo nem a entrega real de uma mensagem. Faça o ensaio
+manual no ambiente da apresentação para essas duas verificações.
+
+Os scripts manuais na raiz podem acessar serviços reais:
+`test_telegram.py` envia mensagem; `test_google_calendar.py` consulta a
+agenda; `test_create_calendar_event.py` e `test_edit_calendar` alteram
+eventos. Eles não fazem parte da suíte automatizada acima.
+
+## Referências de configuração
+
+- [Agno: coordenação e delegação de agentes](https://docs.agno.com/teams/delegation)
+- [Agno: recuperação de conhecimento](https://docs.agno.com/knowledge/concepts/search-and-retrieval/overview)
+- [Ollama: modelo Qwen 2.5](https://ollama.com/library/qwen2.5)
+- [Python: ZoneInfo e a dependência tzdata no Windows](https://docs.python.org/3/library/zoneinfo.html)

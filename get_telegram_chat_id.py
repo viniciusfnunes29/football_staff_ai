@@ -74,7 +74,7 @@ def main():
             print("-" * 30)
 
     except requests.RequestException as error:
-        print(f"Erro na comunicação com Telegram: {error}")
+        print(f"Erro na comunicação com Telegram: {type(error).__name__}.")
 
 
 if __name__ == "__main__":
@@ -92,3 +92,4 @@ if __name__ == "__main__":
         bool(config.get("TELEGRAM_BOT_TOKEN"))
     )
     main()
+

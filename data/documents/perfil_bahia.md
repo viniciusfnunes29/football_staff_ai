@@ -13,15 +13,15 @@ Este arquivo fornece contexto estável para o Football Staff AI. Ele identifica 
 
 ## Escopo inicial do sistema
 
-O Football Staff AI será um assistente de apoio à comissão técnica. Na primeira versão, o foco será consultar informações públicas sobre o elenco, jogadores, partidas e competição nacional selecionada pelo usuário.
+O Football Staff AI é um assistente de apoio à comissão técnica. O protótipo consulta jogadores e estatísticas de uma competição e temporada definidas, aplica critérios metodológicos e ajuda a organizar reuniões de avaliação.
 
-A temporada inicial configurada para os testes é 2026. A temporada deve ser tratada como um parâmetro do projeto, e não como uma informação fixa: o sistema deverá permitir sua alteração quando necessário.
+A demonstração utiliza uma cópia de dados importados da API-Football para o Brasileirão 2024, competição 71. Esse é um recorte histórico para o trabalho acadêmico, não uma descrição do elenco ou do mercado atual. Outras temporadas só podem ser analisadas quando houver dados correspondentes no banco; o sistema não deve substituir silenciosamente uma temporada por outra.
 
 ## Fontes de informação e prioridade
 
-1. API esportiva configurada no projeto: fonte estruturada para consultas de equipes, jogadores, partidas e estatísticas disponíveis.
-2. Fontes oficiais do futebol, como CBF, organizadores de competições e o próprio clube: referência para regulamentos, comunicados e informações institucionais.
-3. Documentos locais da pasta `data/documents`: conhecimento de contexto e critérios definidos para este protótipo.
+1. Banco SQLite do projeto, alimentado pela API-Football: fonte estruturada consultada pelos agentes para jogadores, clubes e estatísticas da competição e temporada selecionadas.
+2. Documentos locais da pasta `data/documents`: conhecimento de contexto e critérios metodológicos recuperados pelo RAG para este protótipo.
+3. Fontes oficiais do futebol, quando efetivamente consultadas fora desse recorte: referência para informações institucionais e atualizações. O atendimento não dispõe de consulta automática a essas fontes.
 
 Quando fontes divergirem, o agente deve informar a divergência e indicar a origem e a temporada dos dados. Não deve escolher silenciosamente um valor.
 
@@ -29,7 +29,7 @@ Quando fontes divergirem, o agente deve informar a divergência e indicar a orig
 
 Informações como elenco atual, idade, posição, transferências, lesões, escalações, resultados, classificação e estatísticas mudam com o tempo. Este documento não deve ser usado como fonte para esses dados.
 
-Para responder perguntas dinâmicas, o agente deve consultar a API ou outra fonte atualizada disponível. Se a consulta não for possível, deve dizer que não conseguiu confirmar a informação.
+O fluxo normal consulta o SQLite e não chama a API-Football ao vivo. Perguntas sobre situação atual, contratos, preços ou transferências podem exigir fontes que não estão disponíveis no protótipo. Nesses casos, o agente deve informar que não conseguiu confirmar a informação. A data de uma consulta local não torna atuais as estatísticas históricas armazenadas.
 
 ## Limites e regras de resposta
 
@@ -43,3 +43,4 @@ Para responder perguntas dinâmicas, o agente deve consultar a API ou outra font
 ## Papel do Football Staff AI
 
 O sistema apoia a análise e a organização da comissão técnica. Ele não substitui o treinador, não toma decisões oficiais pelo clube e não executa contratações ou mudanças esportivas reais.
+

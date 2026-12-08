@@ -1,275 +1,247 @@
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import types
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import patch
+
+import httpx
+from agno.db.sqlite import SqliteDb
+from agno.models.ollama import Ollama
+from ollama import Client
 
 from app.agents import demo
 
 
-SCOUT_DATA = (
-    "Jogadores encontrados: 2\n"
-    "Competição ID: 71 | Temporada: 2024\n"
-    "Jogador: Jogador A\n"
-    "Equipe: Bahia\n"
-    "Posição registrada: Attacker\n"
-    "Idade: 27\n"
-    "Minutos: 1200\n"
-    "Nota média: 7.1\n"
-    "Gols: 10\n"
-    "Assistências: 4\n"
-    "Finalizações: 30\n"
-    "Finalizações no alvo: 15\n"
-    "Passes-chave: 12\n"
-    "Desarmes: 20\n"
-    "Interceptações: 8\n"
-    "Duelos ganhos: 40\n"
-    "Dribles certos: 18\n"
-    "Jogador: Jogador B\n"
-    "Equipe: Bahia\n"
-    "Posição registrada: Attacker\n"
-    "Idade: 29\n"
-    "Minutos: 900\n"
-    "Nota média: 6.9\n"
-    "Gols: 8\n"
-    "Assistências: 3\n"
-    "Finalizações: 25\n"
-    "Finalizações no alvo: 11\n"
-    "Passes-chave: Não disponível\n"
-    "Desarmes: 15\n"
-    "Interceptações: 5\n"
-    "Duelos ganhos: 30\n"
-    "Dribles certos: 12"
-)
-
-
-def registro_consulta(nome, idade, minutos, rating, gols, assistencias,
-                      finalizacoes, finalizacoes_no_alvo, passes_chave,
-                      desarmes, interceptacoes, duelos, dribles):
-    return (
-        f"Registros encontrados para: {nome}\n"
-        "Competição ID: 71 | Temporada: 2024\n"
-        f"Jogador: {nome}\n"
-        "Equipe: Bahia\n"
-        "Posição registrada: Attacker\n"
-        f"Idade: {idade}\n"
-        f"Minutos: {minutos}\n"
-        f"Nota média: {rating}\n"
-        f"Gols: {gols}\n"
-        f"Assistências: {assistencias}\n"
-        f"Finalizações: {finalizacoes}\n"
-        f"Finalizações no alvo: {finalizacoes_no_alvo}\n"
-        f"Passes-chave: {passes_chave}\n"
-        f"Desarmes: {desarmes}\n"
-        f"Interceptações: {interceptacoes}\n"
-        f"Duelos ganhos: {duelos}\n"
-        f"Dribles certos: {dribles}"
+def jogador(player_id, nome, equipe="Clube de teste"):
+    registro = dict.fromkeys((
+        "age", "nationality", "appearances", "starts", "goals", "assists",
+        "shots_total", "shots_on", "passes_total", "passes_key", "passes_accuracy",
+        "tackles_total", "tackles_interceptions", "duels_total", "duels_won",
+        "dribbles_attempts", "dribbles_success",
+    ))
+    registro.update(
+        player_id=player_id, team_id=100 + player_id, name=nome, team=equipe,
+        position="Midfielder", season=2024, league_id=71, minutes=1200, rating=7.1,
     )
+    return registro
 
 
-class IntegratedDemoTests(unittest.TestCase):
-    def test_scout_list_is_validated_and_analyst_selects_a_listed_player(self):
-        documents = [
-            SimpleNamespace(name="Método", content="Critérios de avaliação.")
-        ]
-        with patch(
-            "app.agents.demo.buscar_jogadores",
-            return_value=SCOUT_DATA,
-        ) as search_players, patch(
-            "app.agents.demo.consultar_jogador",
-            side_effect=[
-                registro_consulta(
-                    "Jogador A", 27, 1200, 7.1, 10, 4, 30, 15, 12, 20, 8, 40, 18
+CANDIDATOS = [jogador(1, "Jogador A"), jogador(2, "Jogador B")]
+FONTES = (demo.FonteRAG("F1", "Critérios de scouting", "Avalie minutos e qualidade do passe.", "3"),)
+TOOL_MESSAGE = {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [{"function": {"name": "buscar_candidatos_demo", "arguments": {}}}],
+}
+
+
+def escolha(**alteracoes):
+    resultado = {
+        "player_id": 2,
+        "justificativa": "A amostra registrada permite uma avaliação preliminar.",
+        "fontes": ["F1"],
+        "limitacoes": "A categoria Midfielder não comprova a função de volante.",
+    }
+    resultado.update(alteracoes)
+    return {"role": "assistant", "content": json.dumps(resultado)}
+
+
+@contextlib.contextmanager
+def ollama_simulado(mensagens, candidatos=None):
+    """Exercita Agent + SDK Ollama + tool reais; apenas o HTTP e os dados são simulados."""
+    requisicoes = []
+    pendentes = list(mensagens)
+
+    def responder(request):
+        requisicoes.append(json.loads(request.content))
+        if not pendentes:
+            raise AssertionError("O fluxo fez uma chamada ao modelo além do esperado.")
+        return httpx.Response(200, json={
+            "model": "qwen2.5:7b", "created_at": "2026-12-08T00:00:00Z",
+            "message": pendentes.pop(0), "done": True, "done_reason": "stop",
+            "prompt_eval_count": 100, "eval_count": 25,
+            "total_duration": 1000000, "load_duration": 1,
+            "prompt_eval_duration": 1, "eval_duration": 1,
+        })
+
+    cliente = Client(
+        host="http://ollama.test", transport=httpx.MockTransport(responder), trust_env=False,
+    )
+    with tempfile.TemporaryDirectory() as diretorio:
+        banco = SqliteDb(db_file=str(Path(diretorio) / "agno-test.db"))
+        try:
+            with patch.object(
+                demo, "_modelo_demo", side_effect=lambda: Ollama(
+                    id="qwen2.5:7b", client=cliente, api_key=None,
                 ),
-                registro_consulta(
-                    "Jogador B", 29, 900, 6.9, 8, 3, 25, 11,
-                    "Não disponível", 15, 5, 30, 12,
-                ),
-            ],
-        ) as get_player, patch(
-            "app.agents.demo.knowledge.search",
-            return_value=documents,
-        ) as search_knowledge, patch(
-            "app.agents.demo._executar_agente",
-            side_effect=[
-                "CANDIDATOS: Jogador A | Jogador B",
-                "SELECIONADO: Jogador B",
-            ],
-        ) as run_agent:
-            result = demo.executar_fluxo_demonstracao(
-                "staff_bahia",
-                "football-staff-demonstracao-v2",
-                "atacante",
-            )
+            ), patch.object(
+                demo, "_banco_agno", return_value=banco,
+            ), patch.object(
+                demo, "buscar_candidatos_demo",
+                return_value=CANDIDATOS if candidatos is None else candidatos,
+            ) as consulta, patch.object(
+                demo, "_buscar_fontes", return_value=FONTES,
+            ) as rag, contextlib.redirect_stdout(io.StringIO()):
+                yield requisicoes, consulta, rag
+        finally:
+            banco.db_engine.dispose()
+            cliente._client.close()
 
-        search_players.assert_called_once_with(
-            posicao="atacante",
-            temporada=2024,
-            liga_id=71,
-            limite=3,
-        )
+
+class GuidedDemoTests(unittest.TestCase):
+    def test_two_model_calls_execute_real_agno_tool_then_analyst(self):
+        with ollama_simulado([TOOL_MESSAGE, escolha()]) as (requisicoes, consulta, rag):
+            resultado = demo.executar_fluxo_demonstracao("usuario", "sessao", "volante")
+
+        self.assertEqual(len(requisicoes), 2)
         self.assertEqual(
-            get_player.call_args_list,
-            [
-                call("Jogador A", temporada=2024, liga_id=71),
-                call("Jogador B", temporada=2024, liga_id=71),
-            ],
+            requisicoes[0]["tools"][0]["function"]["name"], "buscar_candidatos_demo",
         )
-        self.assertEqual(search_knowledge.call_count, 2)
-        self.assertEqual(
-            [entry.args[3] for entry in run_agent.call_args_list],
-            [
-                "football-staff-demonstracao-v2-scout",
-                "football-staff-demonstracao-v2-analista",
-            ],
+        consulta.assert_called_once_with(
+            posicao="volante", minutos_minimos=900, temporada=2024, liga_id=71, limite=3,
         )
-        self.assertEqual(result.candidato_selecionado, "Jogador B")
-        self.assertIn("não necessariamente identifica a função tática", result.relatorio)
-        self.assertIn("Jogador A", result.relatorio)
-        self.assertIn("Jogador B", result.relatorio)
-        self.assertIn("Gols: 8", result.fatos_selecionado)
-        self.assertIn("Passes-chave: Não disponível", result.fatos_selecionado)
+        rag.assert_called_once()
+        self.assertIn("player_id", requisicoes[1]["format"]["properties"])
+        self.assertEqual(resultado.candidato_id, 2)
+        self.assertEqual(resultado.candidato_selecionado, "Jogador B")
+        self.assertIn("amostra registrada", resultado.motivo_selecao)
+        self.assertIn("[F1] Critérios de scouting, página 3", resultado.relatorio)
+        self.assertIn("1200 min", resultado.relatorio)
+        self.assertIn("Critérios de scouting", json.dumps(requisicoes[1], ensure_ascii=False))
 
-    def test_invalid_scout_list_stops_before_analyst_selection(self):
-        with patch(
-            "app.agents.demo.buscar_jogadores",
-            return_value=SCOUT_DATA,
-        ), patch(
-            "app.agents.demo.knowledge.search",
-            return_value=[SimpleNamespace(name="Método", content="Critérios.")],
-        ), patch(
-            "app.agents.demo._executar_agente",
-            return_value="CANDIDATOS: Jogador inventado",
-        ) as run_agent:
-            with self.assertRaisesRegex(RuntimeError, "divergiu"):
-                demo.executar_fluxo_demonstracao(
-                    "staff_bahia",
-                    "football-staff-demonstracao-v2",
-                    "atacante",
-                )
-
-        self.assertEqual(run_agent.call_count, 1)
-
-    def test_analyst_selection_outside_scout_list_is_rejected(self):
-        documents = [
-            SimpleNamespace(name="Método", content="Critérios de avaliação.")
-        ]
-        with patch(
-            "app.agents.demo.buscar_jogadores",
-            return_value=SCOUT_DATA,
-        ), patch(
-            "app.agents.demo.consultar_jogador",
-            side_effect=[
-                registro_consulta(
-                    "Jogador A", 27, 1200, 7.1, 10, 4, 30, 15, 12, 20, 8, 40, 18
-                ),
-                registro_consulta(
-                    "Jogador B", 29, 900, 6.9, 8, 3, 25, 11,
-                    "Não disponível", 15, 5, 30, 12,
-                ),
-            ],
-        ), patch(
-            "app.agents.demo.knowledge.search",
-            return_value=documents,
-        ), patch(
-            "app.agents.demo._executar_agente",
-            side_effect=[
-                "CANDIDATOS: Jogador A | Jogador B",
-                "SELECIONADO: Jogador inventado",
-            ],
+    def test_scout_must_call_the_tool_instead_of_claiming_it_did(self):
+        with ollama_simulado([{"role": "assistant", "content": "Encontrei três jogadores."}]) as (
+            requisicoes, consulta, rag,
         ):
-            with self.assertRaisesRegex(RuntimeError, "fora da lista"):
-                demo.executar_fluxo_demonstracao(
-                    "staff_bahia",
-                    "football-staff-demonstracao-v2",
-                    "atacante",
-                )
+            with self.assertRaisesRegex(RuntimeError, "não executou"):
+                demo.executar_fluxo_demonstracao("usuario", "sessao", "volante")
+            consulta.assert_not_called()
+            rag.assert_not_called()
+        self.assertEqual(len(requisicoes), 1)
 
-    def test_analyst_can_select_any_exact_candidate_from_shortlist(self):
-        documents = [
-            SimpleNamespace(name="Método", content="Critérios de avaliação.")
-        ]
-        with patch(
-            "app.agents.demo.buscar_jogadores",
-            return_value=SCOUT_DATA,
-        ), patch(
-            "app.agents.demo.consultar_jogador",
-            side_effect=[
-                registro_consulta(
-                    "Jogador A", 27, 1200, 7.1, 10, 4, 30, 15, 12, 20, 8, 40, 18
-                ),
-                registro_consulta(
-                    "Jogador B", 29, 900, 6.9, 8, 3, 25, 11,
-                    "Não disponível", 15, 5, 30, 12,
-                ),
-            ],
-        ), patch(
-            "app.agents.demo.knowledge.search",
-            return_value=documents,
-        ), patch(
-            "app.agents.demo._executar_agente",
-            side_effect=[
-                "CANDIDATOS: Jogador A | Jogador B",
-                "SELECIONADO: Jogador B",
-            ],
-        ):
-            result = demo.executar_fluxo_demonstracao(
-                "staff_bahia",
-                "football-staff-demonstracao-v2",
-                "atacante",
-            )
+    def test_empty_database_result_stops_before_rag_and_analyst(self):
+        with ollama_simulado([TOOL_MESSAGE], candidatos=[]) as (requisicoes, consulta, rag):
+            with self.assertRaisesRegex(RuntimeError, "Nenhum candidato"):
+                demo.executar_fluxo_demonstracao("usuario", "sessao", "volante")
+            rag.assert_not_called()
+        self.assertEqual(len(requisicoes), 1)
+        consulta.assert_called_once()
 
-        self.assertEqual(result.candidato_selecionado, "Jogador B")
+    def test_unknown_id_is_rejected(self):
+        with ollama_simulado([TOOL_MESSAGE, escolha(player_id=999)]):
+            with self.assertRaisesRegex(RuntimeError, "ID fora da lista"):
+                demo.executar_fluxo_demonstracao("usuario", "sessao", "volante")
 
-    def test_event_requires_future_time_and_uses_calendar_tool(self):
-        result = demo.ResultadoDemonstracao(
-            posicao_alvo="atacante",
-            categoria_api="attacker",
-            league_id=71,
-            season=2024,
-            candidato_selecionado="Jogador B",
-            motivo_selecao="Dados ofensivos disponíveis.",
-            relatorio="Relatório",
-            fatos_candidatos="Jogador A\nJogador B",
-            fatos_selecionado="Jogador: Jogador B",
+    def test_unknown_source_is_rejected(self):
+        with ollama_simulado([TOOL_MESSAGE, escolha(fontes=["F2"])]):
+            with self.assertRaisesRegex(RuntimeError, "fonte que não foi recuperada"):
+                demo.executar_fluxo_demonstracao("usuario", "sessao", "volante")
+
+    def test_analyst_can_decline_when_evidence_is_insufficient(self):
+        with ollama_simulado([TOOL_MESSAGE, escolha(player_id=None)]):
+            with self.assertRaisesRegex(RuntimeError, "não recomendou"):
+                demo.executar_fluxo_demonstracao("usuario", "sessao", "volante")
+
+    def test_homonyms_are_distinguished_by_player_id(self):
+        candidatos = [jogador(1, "Wesley", "Clube A"), jogador(2, "Wesley", "Clube B")]
+        with ollama_simulado([TOOL_MESSAGE, escolha()], candidatos=candidatos):
+            resultado = demo.executar_fluxo_demonstracao("usuario", "sessao", "volante")
+        self.assertEqual(resultado.candidato_id, 2)
+        self.assertIn("Equipe: Clube B", resultado.fatos_selecionado)
+        self.assertNotIn("Equipe: Clube A", resultado.fatos_selecionado)
+
+    def test_invalid_inputs_stop_before_calling_the_scout(self):
+        with patch.object(demo, "_triagem_scout") as scout:
+            for posicao, minutos in [("", 900), ("qualquer coisa", 900), ("volante", -1)]:
+                with self.subTest(posicao=posicao, minutos=minutos):
+                    with self.assertRaises(ValueError):
+                        demo.executar_fluxo_demonstracao(
+                            "usuario", "sessao", posicao, minutos_minimos=minutos,
+                        )
+            scout.assert_not_called()
+
+    def test_tactical_question_makes_only_one_model_call(self):
+        mensagem = {
+            "role": "assistant",
+            "content": json.dumps({"resposta": "Avalie a amostra de minutos.", "fontes": ["F1"]}),
+        }
+        with ollama_simulado([mensagem]) as (requisicoes, consulta, rag):
+            resposta = demo.responder_pergunta_tatica("usuario", "sessao", "Como avaliar um volante?")
+            consulta.assert_not_called()
+            rag.assert_called_once()
+        self.assertEqual(len(requisicoes), 1)
+        self.assertIn("Avalie a amostra", resposta)
+        self.assertIn("página 3", resposta)
+
+    def test_invalid_structured_response_is_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, "resposta válida"):
+            demo._ler_resposta(SimpleNamespace(content="um jogador inventado"), demo.EscolhaAnalista)
+        with self.assertRaisesRegex(RuntimeError, "resposta válida"):
+            demo._ler_resposta(SimpleNamespace(content={
+                "player_id": True, "justificativa": "x", "fontes": ["F1"], "limitacoes": "x",
+            }), demo.EscolhaAnalista)
+
+
+class KnowledgeContextTests(unittest.TestCase):
+    def test_empty_knowledge_does_not_become_a_fake_rag_answer(self):
+        modulo = types.ModuleType("app.knowledge.knowledge_base")
+        modulo.knowledge = SimpleNamespace(search=lambda *args, **kwargs: [])
+        with patch.dict(sys.modules, {"app.knowledge.knowledge_base": modulo}):
+            with self.assertRaisesRegex(RuntimeError, "não encontrou trechos"):
+                demo._buscar_fontes("Critérios para volante")
+
+    def test_retrieved_title_page_and_content_are_preserved(self):
+        modulo = types.ModuleType("app.knowledge.knowledge_base")
+        modulo.knowledge = SimpleNamespace(search=lambda *args, **kwargs: [
+            SimpleNamespace(name="Documento real", content="Trecho do documento.", meta_data={"page": 7}),
+        ])
+        with patch.dict(sys.modules, {"app.knowledge.knowledge_base": modulo}):
+            fontes = demo._buscar_fontes("Critérios")
+        self.assertEqual(fontes[0].referencia, "[F1] Documento real, página 7")
+        self.assertEqual(fontes[0].trecho, "Trecho do documento.")
+
+    def test_relevant_passage_late_in_a_long_chunk_is_kept(self):
+        conteudo = ("Introdução geral. " * 160) + "O volante deve orientar a cobertura defensiva."
+        trecho = demo._selecionar_trecho(conteudo, "Critérios para um volante")
+        self.assertIn("cobertura defensiva", trecho)
+        self.assertLessEqual(len(trecho), 1400)
+
+
+class DemoCalendarTests(unittest.TestCase):
+    def resultado(self):
+        return demo.ResultadoDemonstracao(
+            "volante", "midfielder", 71, 2024, "Jogador B", "Critério verificado",
+            "Relatório", "Candidatos", "Jogador: Jogador B", candidato_id=2,
         )
-        with patch(
-            "app.agents.demo.criar_evento",
-            return_value="Reunião criada com sucesso!",
-        ) as create_event:
-            response = demo.agendar_reuniao_da_demonstracao(
-                result,
-                "2099-12-01 14:00",
-                duracao_minutos=90,
+
+    def test_calendar_uses_validated_candidate_without_another_model_call(self):
+        with patch("app.tools.google_calendar.criar_evento", return_value="Evento confirmado") as criar:
+            retorno = demo.agendar_reuniao_da_demonstracao(
+                self.resultado(), "2099-12-01 14:00", duracao_minutos=90,
             )
+        self.assertEqual(retorno, "Evento confirmado")
+        self.assertIn("Jogador B", criar.call_args.kwargs["titulo"])
+        self.assertIn("(ID 2)", criar.call_args.kwargs["descricao"])
+        self.assertEqual(criar.call_args.kwargs["data_fim"], "2099-12-01 15:30")
 
-        self.assertEqual(response, "Reunião criada com sucesso!")
-        create_event.assert_called_once()
-        args = create_event.call_args.kwargs
-        self.assertEqual(args["titulo"], "Reunião técnica: avaliar Jogador B para atacante")
-        self.assertEqual(args["data_inicio"], "2099-12-01 14:00")
-        self.assertEqual(args["data_fim"], "2099-12-01 15:30")
-        self.assertIn("Jogador selecionado pelo Analista: Jogador B", args["descricao"])
-
-    def test_past_meeting_time_does_not_call_calendar(self):
-        result = demo.ResultadoDemonstracao(
-            posicao_alvo="atacante",
-            categoria_api="attacker",
-            league_id=71,
-            season=2024,
-            candidato_selecionado="Jogador B",
-            motivo_selecao="Dados ofensivos disponíveis.",
-            relatorio="Relatório",
-            fatos_candidatos="Jogador A\nJogador B",
-            fatos_selecionado="Jogador: Jogador B",
-        )
-        with patch("app.agents.demo.criar_evento") as create_event:
+    def test_past_date_and_invalid_duration_do_not_create_events(self):
+        with patch("app.tools.google_calendar.criar_evento") as criar:
             with self.assertRaisesRegex(ValueError, "data futura"):
-                demo.agendar_reuniao_da_demonstracao(
-                    result,
-                    "2000-01-01 14:00",
-                )
-
-        create_event.assert_not_called()
+                demo.agendar_reuniao_da_demonstracao(self.resultado(), "2000-01-01 14:00")
+            for duracao in (0, 481, True):
+                with self.subTest(duracao=duracao):
+                    with self.assertRaises(ValueError):
+                        demo.agendar_reuniao_da_demonstracao(
+                            self.resultado(), "2099-12-01 14:00", duracao_minutos=duracao,
+                        )
+            criar.assert_not_called()
 
 
 if __name__ == "__main__":
     unittest.main()
+
