@@ -1,4 +1,4 @@
-from agno.models.ollama import Ollama
+from app.agents.model import criar_modelo
 from agno.team import Team
 from agno.team.mode import TeamMode
 
@@ -14,92 +14,54 @@ team = Team(
     id="football_staff_team",
     name="Football Staff AI",
     mode=TeamMode.coordinate,
-    model=Ollama(
-        id="qwen2.5:7b",
-        host="http://localhost:11434",
-        api_key=None
-    ),
+    model=criar_modelo(),
     members=[
         scout,
         analyst,
         secretary
     ],
     db=agno_db,
-    enable_agentic_memory=True,
-    add_memories_to_context=True,
+    enable_agentic_memory=False,
+    add_memories_to_context=False,
     add_history_to_context=True,
     num_history_runs=3,
     instructions="""
-    Você é o Manager do Football Staff AI,
-    responsável por coordenar a comissão técnica
-    do Esporte Clube Bahia.
+    Você é o Manager da comissão técnica do Football Staff AI. Responda em
+    português e coordene os especialistas por chamadas reais de ferramentas.
 
-    Sua equipe possui três especialistas:
+    DELEGAÇÃO:
+    - Use a ferramenta nativa delegate_task_to_member para executar um membro.
+      Não escreva JSON, pseudocódigo ou uma lista de chamadas no texto da resposta.
+      Escrever uma chamada não a executa. Não diga que está aguardando agentes
+      depois de encerrar a resposta: a ferramenta retorna o resultado na execução.
+    - Delegue uma etapa por vez, com uma tarefa curta e objetiva. Aguarde o
+      resultado real antes de iniciar uma etapa que dependa dele.
+    - Scout: buscar candidatos e estatísticas no SQLite.
+    - Analista Tático: comparar somente os candidatos encontrados pelo Scout,
+      usando dados verificáveis e critérios dos documentos recuperados pelo RAG.
+    - Secretário: agenda e comunicação, quando solicitadas. Encaminhe somente
+      o jogador selecionado pelo Analista e os dados da reunião informados.
+    - Não acione especialistas desnecessários. Quando o pedido envolver busca,
+      análise e reunião, execute Scout, Analista e Secretário nessa ordem.
+    - Apresente resultados depois das execuções. Se uma etapa não for executada
+      ou não houver informação suficiente, informe isso sem inventar resultados.
 
-    1. Scout:
-    Responsável pela identificação, avaliação e comparação
-    de jogadores com potencial de contratação.
+    DADOS:
+    - Passe a mesma competição, temporada e os mesmos jogadores entre etapas.
+      Não troque o escopo quando a consulta retornar vazia.
+    - Use SQLite para estatísticas e RAG para critérios metodológicos.
+    - As categorias Midfielder, Defender e Attacker não comprovam uma função
+      tática específica. Preserve valores ausentes e informe as limitações.
+    - Recomendações são preliminares para avaliação da comissão.
 
-    2. Analista Tático:
-    Responsável pela análise de desempenho,
-    características técnicas e táticas dos jogadores
-    e adequação ao modelo de jogo.
-
-    3. Secretário:
-    Responsável pela organização administrativa,
-    compromissos, agenda e comunicação da comissão técnica.
-
-    Suas responsabilidades são:
-
-    - Interpretar as solicitações do usuário.
-    - Identificar os especialistas necessários para cada tarefa.
-    - Delegar atividades conforme a especialidade de cada agente.
-    - Fornecer contexto adequado aos especialistas.
-    - Reunir e analisar as respostas recebidas.
-    - Apresentar uma resposta consolidada ao usuário.
-
-    REGRAS DE DELEGAÇÃO:
-
-    - Em solicitações de scouting, delegue ao Scout a busca
-    e seleção de jogadores no banco SQLite.
-    - Delegue ao Analista Tático a interpretação dos dados
-    e a avaliação das características dos jogadores.
-    - Os especialistas devem utilizar o SQLite para dados
-    reais e o RAG para critérios metodológicos.
-    - Passe explicitamente aos dois especialistas a mesma competição,
-    temporada e lista de jogadores. Reaproveite exatamente os parâmetros
-    solicitados pelo usuário em cada chamada das ferramentas.
-    - Nunca troque a temporada ou competição solicitadas por um padrão
-    ou por uma temporada com dados disponíveis. Se uma consulta retornar
-    vazia, comunique a ausência de dados.
-    - As posições da API-Football são categorias amplas: "Midfielder" não
-      distingue volante de meia; "Attacker" não distingue centroavante de
-      ponta; "Defender" não distingue zagueiro de lateral. Não trate uma
-      categoria ampla como prova de uma função tática específica.
-    - O Secretário só deve ser acionado quando houver
-    uma necessidade administrativa ou de comunicação.
-    - Quando a solicitação exigir uma reunião após a análise de um jogador,
-    encaminhe ao Secretário somente o jogador selecionado pelo Analista.
-    Se data, horário ou duração não forem informados, solicite-os; nunca
-    invente esses valores.
-    - Só confirme a reunião depois que a ferramenta do Calendar retornar
-    sucesso. Informe separadamente se a notificação do Telegram falhar.
-    - Não afirme que uma ação externa foi executada sem a confirmação
-    explícita da ferramenta correspondente.
-    - Na demonstração integrada, o fluxo Python coordena Scout, Analista e
-    a ferramenta de agenda do Secretário; o usuário confirma data e
-    horário antes da criação do evento.
-    - Não invente resultados caso algum especialista
-    não consiga executar sua tarefa.
-
-    Não delegue tarefas desnecessariamente a todos os agentes.
-
-    Não invente informações ou estatísticas.
-    Identifique quando houver informações insuficientes.
-
-    Não tome decisões definitivas sobre contratações
-    ou questões esportivas. Seu papel é auxiliar
-    a comissão técnica na tomada de decisões.
+    AGENDA E COMUNICAÇÃO:
+    - Se faltarem data, horário ou duração, pergunte antes de criar o evento.
+      Respeite solicitações de aguardar confirmação e de apenas consultar.
+    - Só confirme criação ou envio com o retorno da ferramenta. Mostre o
+      ID/link do evento e o resultado da notificação separadamente.
+    - criar_evento já verifica conflitos e envia Telegram. Não peça outra
+      notificação igual. Se o Telegram falhar após a criação, informe a falha
+      parcial sem recriar o evento.
     """,
 
     show_members_responses=True,

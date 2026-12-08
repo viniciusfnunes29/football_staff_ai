@@ -121,3 +121,62 @@ essa falha parcial e confira a agenda antes de repetir.
 O atendimento livre com Manager e os três especialistas continua disponível
 em `python -m app.main --livre`. Ele é um caminho adicional; esta
 apresentação usa a demonstração guiada.
+
+## Ensaio do Manager e dos três especialistas
+
+Para demonstrar a delegação do Manager e a participação do agente
+Secretário, use o atendimento livre. A opção 4 do menu guiado chama as
+funções de agenda diretamente e não executa esse agente.
+
+Antes de enviar uma tarefa longa à comissão, confira uma chamada de tool:
+
+```powershell
+python -m app.main --diagnostico
+```
+
+Também é possível usar `python -m app.diagnostico`. Esse teste usa o
+Ollama e uma ferramenta local do Agno, sem RAG, Calendar ou Telegram.
+Sucesso aqui não garante que a comissão inteira funcionará; é uma etapa
+de diagnóstico antes do ensaio.
+
+Abra o atendimento:
+
+```powershell
+python -m app.main --livre
+```
+
+Envie uma linha por vez, começando apenas pelo Scout e pelo banco:
+
+```text
+Manager, peça ao Scout que consulte no SQLite até 3 jogadores Midfielder do Brasileirão 2024, competição 71, com pelo menos 900 minutos. Mostre nome, clube, minutos e nota. Use somente o banco nesta etapa, sem análise tática ou agendamento.
+```
+
+Confira os dados e o resumo de execução real dos agentes e tools. Uma
+resposta com JSON de `delegate_task_to_member`, sem execução registrada,
+é uma falha de delegação. Nesse caso, o programa informa o problema e
+troca a sessão; não executa o JSON nem tenta novamente sozinho. Não prossiga
+como se o Scout tivesse consultado o banco. Use o diagnóstico e repita
+primeiro o pedido pequeno.
+
+Quando a consulta tiver sido executada, prossiga na mesma sessão:
+
+```text
+Manager, peça ao Analista Tático que compare somente os candidatos consultados pelo Scout, na mesma competição e temporada. Use os documentos do RAG, indique uma recomendação preliminar e apresente fontes e limitações.
+```
+
+Depois, peça ao Secretário uma consulta de disponibilidade. Substitua os
+campos entre colchetes por uma data futura e pelos horários desejados:
+
+```text
+Manager, peça ao Secretário que consulte a agenda em [AAAA-MM-DD], das [HH:MM] às [HH:MM], no fuso America/Bahia, para uma reunião sobre o jogador escolhido. Apresente a disponibilidade e a proposta. Aguarde minha confirmação antes de criar o evento ou enviar mensagem.
+```
+
+A consulta acessa o Google Calendar. No modo livre, a orientação de
+aguardar confirmação faz parte do pedido ao agente; não é a mesma barreira
+programática do menu guiado. Confira o retorno antes de autorizar a criação.
+A ferramenta `criar_evento` já notifica pelo Telegram, portanto não peça
+uma segunda mensagem idêntica como outra etapa.
+
+Cada abertura usa uma sessão nova. Dentro do atendimento, `/nova` começa
+outra conversa sem apagar os registros anteriores; use `sair` para encerrar.
+As configurações `OLLAMA_MODEL` e `OLLAMA_HOST` também valem para esse modo.

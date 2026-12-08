@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+from uuid import uuid4
 
 from dotenv import load_dotenv
 
@@ -40,10 +41,16 @@ def consultar_jogador(*args, **kwargs):
     return consultar(*args, **kwargs)
 
 
+def executar_atendimento(*args, **kwargs):
+    from app.agents.atendimento import executar_atendimento as executar
+
+    return executar(*args, **kwargs)
+
+
 def iniciar_atendimento():
     print("\nFootball Staff AI — atendimento livre")
     print("O Manager coordena os especialistas; este modo pode demorar mais.")
-    print("Digite 'sair' para encerrar.")
+    print("Digite 'sair' para encerrar ou '/nova' para iniciar outra conversa.")
 
     try:
         from app.agents.team import team
@@ -51,23 +58,31 @@ def iniciar_atendimento():
         print(f"Não foi possível iniciar a comissão técnica: {error}")
         return
 
+    session_id = f"{SESSION_ATENDIMENTO}-{uuid4().hex}"
     while True:
         mensagem = input("\nVocê: ").strip()
         if mensagem.lower() in ("sair", "/sair", "0"):
             return
+        if mensagem.lower() == "/nova":
+            session_id = f"{SESSION_ATENDIMENTO}-{uuid4().hex}"
+            print("Nova conversa iniciada. Os registros anteriores foram preservados.")
+            continue
         if not mensagem:
             continue
 
         try:
-            team.print_response(
+            resultado = executar_atendimento(
+                team,
                 mensagem,
                 user_id=USER_ID,
-                session_id=SESSION_ATENDIMENTO,
-                add_history_to_context=True,
-                stream=True,
-                show_member_responses=False,
-                debug_mode=False,
+                session_id=session_id,
             )
+            if resultado.reiniciar_sessao:
+                session_id = f"{SESSION_ATENDIMENTO}-{uuid4().hex}"
+                print(
+                    "Nova conversa preparada para a próxima mensagem, sem reutilizar "
+                    "o plano que falhou. Nenhuma tarefa foi repetida automaticamente."
+                )
         except Exception as error:
             print(f"\nNão foi possível concluir o atendimento: {error}")
 
@@ -200,10 +215,18 @@ def mostrar_exemplos():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Football Staff AI — demonstração guiada")
-    parser.add_argument(
+    modo = parser.add_mutually_exclusive_group()
+    modo.add_argument(
         "--livre", action="store_true", help="abrir o atendimento livre com o Manager"
     )
+    modo.add_argument(
+        "--diagnostico", action="store_true", help="verificar chamadas de ferramentas do Ollama"
+    )
     args = parser.parse_args(argv)
+    if args.diagnostico:
+        from app.diagnostico import main as diagnosticar
+
+        return diagnosticar()
     if args.livre:
         iniciar_atendimento()
         return
@@ -245,7 +268,7 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
-        main()
+        raise SystemExit(main())
     except (KeyboardInterrupt, EOFError):
         print("\n\nFootball Staff AI encerrado.")
 

@@ -1,5 +1,5 @@
 from agno.agent import Agent
-from agno.models.ollama import Ollama
+from app.agents.model import criar_modelo
 from app.knowledge.knowledge_base import knowledge
 
 from app.tools.google_calendar import criar_evento, listar_eventos, cancelar_evento, editar_evento
@@ -11,7 +11,7 @@ agent = Agent(
     id="secretary_football",
     name="Secretário",
     role="Organiza agenda, compromissos e comunicação da comissão técnica.",
-    model=Ollama(id="qwen2.5:7b", host="http://localhost:11434", api_key=None),
+    model=criar_modelo(),
     tools=[criar_evento, listar_eventos, cancelar_evento, editar_evento, enviar_mensagem_telegram],
     db=agno_db,
     add_history_to_context=True,
@@ -64,6 +64,12 @@ agent = Agent(
     - Não afirme que compromissos foram agendados
     ou mensagens foram enviadas sem ferramentas
     que confirmem essas ações.
+    - Execute as ferramentas pelo mecanismo nativo do modelo. Não escreva
+      JSON de chamadas como se isso tivesse realizado uma ação.
+    - A ferramenta criar_evento já verifica conflitos e envia a notificação
+      Telegram. Não envie novamente a mesma notificação com outra ferramenta.
+    - Se o evento for criado e a notificação falhar, informe a falha parcial;
+      não crie outro evento para tentar reenviar a mensagem.
     - Quando uma decisão depender do Manager ou
     da gestão do clube, apresente-a como uma
     pendência para deliberação.

@@ -2,6 +2,7 @@ import contextlib
 import io
 import subprocess
 import sys
+import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -212,6 +213,19 @@ class GuidedMenuTests(unittest.TestCase):
         free_mode.assert_called_once()
         user_input.assert_not_called()
 
+    def test_diagnostic_mode_calls_lazy_entrypoint_without_opening_menu(self):
+        modulo = types.ModuleType("app.diagnostico")
+        with patch.object(modulo, "main", create=True, return_value=1) as diagnose, patch.dict(
+            sys.modules, {"app.diagnostico": modulo}
+        ), patch("builtins.input") as user_input, patch(
+            "app.main.iniciar_atendimento"
+        ) as free_mode:
+            self.assertEqual(cli.main(["--diagnostico"]), 1)
+
+        diagnose.assert_called_once_with()
+        user_input.assert_not_called()
+        free_mode.assert_not_called()
+
     def test_menu_and_examples_do_not_import_agent_or_rag_modules(self):
         code = """
 import contextlib, io, sys
@@ -251,6 +265,51 @@ for prefix in ("app.agents", "app.knowledge", "ollama", "sentence_transformers",
             timeout=20,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
+
+
+class FreeModeSessionTests(unittest.TestCase):
+    def executar_conversa(self, entradas, resultados, uuids):
+        modulo = types.ModuleType("app.agents.team")
+        modulo.team = object()
+        saida = io.StringIO()
+        with patch.dict(sys.modules, {"app.agents.team": modulo}), patch(
+            "builtins.input", side_effect=entradas
+        ), patch("app.main.uuid4", side_effect=[SimpleNamespace(hex=x) for x in uuids]), patch(
+            "app.main.executar_atendimento", side_effect=resultados
+        ) as executar, contextlib.redirect_stdout(saida):
+            cli.iniciar_atendimento()
+        return executar.call_args_list, saida.getvalue()
+
+    def test_same_conversation_keeps_session_and_new_command_rotates_it(self):
+        normal = SimpleNamespace(reiniciar_sessao=False)
+        chamadas, saida = self.executar_conversa(
+            ["Olá", "Quais jogadores?", "/nova", "Outro pedido", "sair"],
+            [normal, normal, normal], ["primeira", "segunda"],
+        )
+        sessoes = [chamada.kwargs["session_id"] for chamada in chamadas]
+        self.assertEqual(sessoes, [
+            "football-staff-atendimento-primeira", "football-staff-atendimento-primeira",
+            "football-staff-atendimento-segunda",
+        ])
+        self.assertIn("registros anteriores foram preservados", saida)
+
+    def test_phantom_delegation_rotates_session_without_retrying_the_request(self):
+        chamadas, saida = self.executar_conversa(
+            ["Busque um jogador", "Nova tentativa", "sair"],
+            [SimpleNamespace(reiniciar_sessao=True), SimpleNamespace(reiniciar_sessao=False)],
+            ["falhou", "nova"],
+        )
+        self.assertEqual([chamada.args[1] for chamada in chamadas], [
+            "Busque um jogador", "Nova tentativa",
+        ])
+        self.assertNotEqual(chamadas[0].kwargs["session_id"], chamadas[1].kwargs["session_id"])
+        self.assertIn("Nenhuma tarefa foi repetida automaticamente", saida)
+
+    def test_each_opening_starts_with_a_fresh_session(self):
+        normal = SimpleNamespace(reiniciar_sessao=False)
+        primeira, _ = self.executar_conversa(["Olá", "sair"], [normal], ["abertura1"])
+        segunda, _ = self.executar_conversa(["Olá", "sair"], [normal], ["abertura2"])
+        self.assertNotEqual(primeira[0].kwargs["session_id"], segunda[0].kwargs["session_id"])
 
 
 if __name__ == "__main__":

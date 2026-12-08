@@ -44,9 +44,9 @@ execute `ollama serve` em outro terminal.
 
 O `.env.example` configura o modelo `qwen2.5:7b` e o servidor local
 `http://localhost:11434`. `OLLAMA_MODEL` e `OLLAMA_HOST` permitem alterar
-essas configurações da demonstração. Se escolher outro modelo, ele precisa
-suportar chamadas de ferramentas e respostas estruturadas; teste o fluxo
-antes da apresentação.
+essas configurações da demonstração e do atendimento livre. Se escolher
+outro modelo, ele precisa suportar chamadas de ferramentas e respostas
+estruturadas; teste o fluxo antes da apresentação.
 
 Os extras do Agno incluem leitura de PDF e persistência SQLite. O SDK
 `openai` também é instalado porque o módulo de Ollama do Agno 3.2.1 importa
@@ -142,10 +142,64 @@ continua disponível:
 python -m app.main --livre
 ```
 
-Esse modo permite delegação e histórico de conversa, mas pode exigir mais
-chamadas ao modelo. O menu guiado não carrega o `Team` para abrir a tela
-inicial. As variáveis `OLLAMA_MODEL` e `OLLAMA_HOST` acima configuram a
-demonstração; os agentes do modo livre conservam suas configurações.
+Esse modo executa o Manager e permite delegar aos três especialistas.
+O terminal mostra um resumo dos agentes e das ferramentas observados na
+execução. Use esse registro para distinguir uma delegação executada de
+uma resposta que apenas descreve o que deveria acontecer. A presença de
+uma chamada no registro não substitui a conferência do retorno da ferramenta.
+
+Cada abertura do atendimento livre começa uma sessão nova. O histórico
+permanece disponível durante essa conversa; digite `/nova` para iniciar
+outra sessão e `sair` para encerrar. Iniciar uma sessão não apaga os
+registros anteriores no banco.
+
+Comece com um pedido pequeno, em uma única linha:
+
+```text
+Manager, peça apenas ao Scout que consulte no SQLite até 3 jogadores da categoria Midfielder no Brasileirão 2024, competição 71, com pelo menos 900 minutos. Mostre nome, clube, minutos e nota disponíveis. Nesta etapa, use somente o banco: não faça análise tática nem agendamento.
+```
+
+Confira se houve delegação ao Scout, chamada da ferramenta de consulta e
+um resultado com os dados solicitados. Só então peça ao Analista que
+compare esses mesmos candidatos com os documentos do RAG. Depois da
+análise, peça ao Secretário que consulte a agenda para uma data futura
+informada por você e apresente a reunião proposta antes da confirmação.
+Assim, uma falha na primeira etapa não fica escondida dentro de um pedido
+que também exige análise e agendamento.
+
+O fluxo guiado continua coordenado por Python: executa Scout e Analista,
+mas chama a agenda diretamente. Ele não demonstra a delegação do Manager
+nem uma execução do agente Secretário. O modo livre pode exigir mais
+chamadas ao modelo, e o tempo depende do ambiente. `OLLAMA_MODEL` e
+`OLLAMA_HOST` configuram o modelo e o servidor usados nos dois modos.
+
+### Se aparecer JSON de delegação sem execução
+
+Um texto contendo `delegate_task_to_member` não comprova uma chamada de
+ferramenta. O modelo precisa emitir a chamada no formato reconhecido pelo
+Ollama e pelo Agno; imprimir um JSON na resposta não delega a tarefa.
+Quando esse caso é detectado, o atendimento informa a falha e inicia uma
+sessão nova. Ele não executa o JSON impresso nem repete automaticamente o
+pedido. Não há resultado de scouting a apresentar se a consulta não ocorreu.
+
+Antes de repetir a solicitação completa, rode o diagnóstico:
+
+```powershell
+python -m app.main --diagnostico
+```
+
+O mesmo teste está disponível diretamente:
+
+```powershell
+python -m app.diagnostico
+```
+
+O diagnóstico consulta o Ollama configurado e verifica se uma ferramenta
+local do Agno foi realmente executada. Não carrega o RAG, não consulta a
+agenda e não envia mensagens. Isso permite investigar a chamada de tools
+sem envolver toda a comissão. Passar nesse teste confirma apenas essa
+execução simples; não garante a delegação do Team, a qualidade da análise
+ou o funcionamento das integrações.
 
 ## Importação e manutenção
 

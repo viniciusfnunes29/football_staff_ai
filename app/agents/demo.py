@@ -5,7 +5,6 @@ Secretário após a confirmação recebida pelo terminal, sem outra chamada ao L
 """
 
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -69,16 +68,9 @@ class ResultadoDemonstracao:
 
 def _modelo_demo():
     # Importar o menu ou consultar o SQLite não carrega Ollama/embeddings.
-    from agno.models.ollama import Ollama
+    from app.agents.model import criar_modelo
 
-    return Ollama(
-        id=os.getenv("OLLAMA_MODEL", "qwen2.5:7b"),
-        host=os.getenv("OLLAMA_HOST", "http://localhost:11434"),
-        api_key=None,
-        options={"num_predict": 384, "num_ctx": 4096, "temperature": 0},
-        keep_alive="10m",
-        timeout=300,
-    )
+    return criar_modelo(max_tokens=384)
 
 
 def _banco_agno():
