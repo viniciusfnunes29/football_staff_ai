@@ -181,6 +181,41 @@ identifica ferramentas com erro e deixa a análise incompleta quando as
 falhas de consulta não forem recuperadas. `COMPLETED` informa o término
 do agente; por si só, não confirma que a consulta funcionou.
 
+### Consulta de agenda pelo Secretário
+
+No modo livre, um pedido que contenha o nome exato `listar_eventos` ativa
+uma etapa de somente leitura. Nessa rodada, o Secretário recebe apenas
+essa ferramenta: criação, edição, cancelamento e Telegram ficam fora da
+lista de ferramentas disponíveis. O Secretário não carrega o RAG tático
+para consultar compromissos.
+
+Informe o intervalo com campos explícitos, substituindo a data e os horários
+abaixo por valores desejados:
+
+```text
+Manager, peça ao Secretário para executar listar_eventos com data_inicio="2026-12-10 14:00" e data_fim="2026-12-10 14:30", no fuso America/Bahia. Retorne o resultado da consulta. Apenas consulte; aguarde minha confirmação antes de criar a reunião ou enviar mensagens.
+```
+
+O programa reconhece os campos `data_inicio` e `data_fim` em formato ISO
+com hora até minutos. Se ambos forem informados uma única vez, a ferramenta
+recusa um intervalo diferente antes de acessar o Google. Não tenta deduzir
+esses campos a partir de datas em linguagem natural. O retorno inclui o
+intervalo efetivamente consultado e identifica compromissos bloqueantes,
+transparentes ou cancelados.
+
+Essa rodada aguarda a validação do resultado antes de exibir a resposta
+consolidada. Uma promessa de consulta, uma falha de autenticação ou uma
+resposta vazia não confirmam disponibilidade: sem uma chamada válida do
+Secretário, o atendimento mostra **Consulta de agenda incompleta**. A
+ferramenta continua sendo solicitada pelo agente via Agno; não há chamada
+direta como substituição nem repetição automática.
+
+Para criar a reunião depois de revisar a consulta, envie uma nova mensagem
+com a confirmação e os dados do evento, pedindo `criar_evento`. Essa função
+já verifica conflitos novamente e notifica o Telegram. A etapa de somente
+leitura descrita aqui é acionada especificamente pelo nome `listar_eventos`;
+ela não é um classificador geral de permissões em linguagem natural.
+
 O fluxo guiado continua coordenado por Python: executa Scout e Analista,
 mas chama a agenda diretamente. Ele não demonstra a delegação do Manager
 nem uma execução do agente Secretário. O modo livre pode exigir mais

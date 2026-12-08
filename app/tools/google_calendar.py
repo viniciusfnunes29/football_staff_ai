@@ -129,18 +129,28 @@ def listar_eventos(data_inicio: str, data_fim: str) -> str:
         ).execute()
 
         eventos = resultado.get("items", [])
+        intervalo = (
+            f"Intervalo consultado: {inicio.strftime('%Y-%m-%d %H:%M')} "
+            f"até {fim.strftime('%Y-%m-%d %H:%M')} | Fuso: {TIMEZONE}"
+        )
 
         if not eventos:
-            return "Nenhum compromisso encontrado nesse período."
+            return f"{intervalo}\nNenhum compromisso encontrado nesse período."
 
-        resposta = ["Compromissos encontrados:"]
+        resposta = [intervalo, "Compromissos encontrados:"]
 
         for evento in eventos:
             horario = format_event_time(evento)
+            if evento.get("status") == "cancelled":
+                situacao = "cancelado; não bloqueia o horário"
+            elif evento.get("transparency") == "transparent":
+                situacao = "transparente; não bloqueia o horário"
+            else:
+                situacao = "bloqueia o horário"
 
             resposta.append(
                 f"- {horario} | {evento.get('summary', 'Sem título')} "
-                f"| ID: {evento.get('id')}"
+                f"| ID: {evento.get('id')} | {situacao}"
             )
 
         return "\n".join(resposta)
@@ -149,7 +159,8 @@ def listar_eventos(data_inicio: str, data_fim: str) -> str:
         return f"Erro: {error}"
 
     except HttpError as error:
-        return f"Erro na consulta ao Google Calendar: {error}"
+        status = getattr(error.resp, "status", "indisponível")
+        return f"Erro na consulta ao Google Calendar: HTTP {status}."
 
 
 # CRIAR EVENTO ================================================
@@ -440,3 +451,4 @@ def cancelar_evento(event_id: str) -> str:
 
     except FileNotFoundError as error:
         return f"Erro: {error}"
+

@@ -1,6 +1,7 @@
 """Exibe execuções observadas do Team, sem interpretar texto como tool call."""
 
 from dataclasses import dataclass
+import re
 
 from agno.run.base import RunStatus
 from agno.run.team import TeamRunOutput
@@ -41,6 +42,10 @@ def _nome(resposta):
 def _falhou(ferramenta):
     if ferramenta.tool_call_error:
         return True
+    if ferramenta.tool_name == "listar_eventos" and isinstance(ferramenta.result, str):
+        return ferramenta.result.lstrip().casefold().startswith((
+            "erro:", "erro na consulta ao google calendar:",
+        ))
     # As consultas antigas retornam esses erros como texto. A ausência de uma
     # exceção no Agno não transforma uma falha do banco em dados de jogadores.
     return (
@@ -50,6 +55,38 @@ def _falhou(ferramenta):
             "Erro na consulta ao banco:", "Banco de jogadores não encontrado:",
         ))
     )
+
+
+def _consulta_agenda_confirmada(membros):
+    """Exige o retorno da ferramenta executada pelo Secretário nesta rodada."""
+    return any(
+        ferramenta.tool_name == "listar_eventos"
+        and not _falhou(ferramenta)
+        and isinstance(ferramenta.result, str)
+        and bool(ferramenta.result.strip())
+        for membro in membros
+        if getattr(membro, "agent_id", None) == "secretary_football"
+        and (getattr(membro, "metadata", None) or {}).get("football_calendar_query_valid") is not False
+        for ferramenta in membro.tools or []
+    )
+
+
+def _janela_agenda_explicita(mensagem):
+    """Lê somente campos ISO explícitos, sem interpretar datas em linguagem natural."""
+    janela = {}
+    for campo in ("data_inicio", "data_fim"):
+        padrao = (
+            rf"(?<!\w)(?:{campo}|\"{campo}\"|'{campo}')\s*[:=]\s*"
+            r"(?:\"([^\"]*)\"|'([^']*)'|(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})(?![\w:+-]))"
+        )
+        encontrados = list(re.finditer(padrao, mensagem, re.IGNORECASE))
+        if len(encontrados) != 1:
+            return None
+        valor = next(grupo for grupo in encontrados[0].groups() if grupo is not None).strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}", valor):
+            return None
+        janela[campo] = valor
+    return janela
 
 
 def _alvos_consulta(argumentos):
@@ -145,17 +182,27 @@ def executar_atendimento(
     registros antigos. Nunca repete a rodada, pois ela pode conter ações reais.
     """
     resposta = None
+    consulta_agenda_esperada = bool(re.search(r"\blistar_eventos\b", mensagem, re.IGNORECASE))
+    janela_agenda = _janela_agenda_explicita(mensagem) if consulta_agenda_esperada else None
     print("\nManager: processando o pedido...")
-    for evento in team.run(
+    retorno = team.run(
         mensagem,
         user_id=user_id,
         session_id=session_id,
+        dependencies={
+            "football_calendar_read_only": consulta_agenda_esperada,
+            "football_calendar_window": janela_agenda,
+        },
         add_history_to_context=True,
-        stream=True,
-        stream_events=True,
-        yield_run_output=True,
+        # O Secretário valida a consulta em um post-hook. Sem streaming, essa
+        # validação ocorre antes de o Manager receber o texto do especialista.
+        stream=not consulta_agenda_esperada,
+        stream_events=not consulta_agenda_esperada,
+        yield_run_output=not consulta_agenda_esperada,
         debug_mode=False,
-    ):
+    )
+    eventos = (retorno,) if isinstance(retorno, TeamRunOutput) else retorno
+    for evento in eventos:
         if isinstance(evento, TeamRunOutput):
             resposta = evento
             continue
@@ -206,6 +253,16 @@ def executar_atendimento(
             f"{', '.join(consultas_incompletas)} ainda têm falhas. "
             "A recomendação final não será apresentada como concluída. "
             "Continue a conversa para corrigir a consulta; nenhuma ação será repetida automaticamente."
+        )
+        _mostrar_execucoes(resposta, membros)
+        return ResultadoAtendimento(agentes=nomes, concluido=False)
+
+    if consulta_agenda_esperada and not _consulta_agenda_confirmada(membros):
+        print(
+            "\nConsulta de agenda incompleta: o Secretário não retornou uma consulta "
+            "válida de listar_eventos. Não confirme a disponibilidade do horário "
+            "com essa resposta. Esta rodada terminou; não há consulta aguardando "
+            "em segundo plano."
         )
         _mostrar_execucoes(resposta, membros)
         return ResultadoAtendimento(agentes=nomes, concluido=False)

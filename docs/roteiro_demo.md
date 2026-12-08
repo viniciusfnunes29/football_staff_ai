@@ -168,12 +168,20 @@ Depois, peça ao Secretário uma consulta de disponibilidade. Substitua os
 campos entre colchetes por uma data futura e pelos horários desejados:
 
 ```text
-Manager, peça ao Secretário que consulte a agenda em [AAAA-MM-DD], das [HH:MM] às [HH:MM], no fuso America/Bahia, para uma reunião sobre o jogador escolhido. Apresente a disponibilidade e a proposta. Aguarde minha confirmação antes de criar o evento ou enviar mensagem.
+Manager, peça ao Secretário para executar listar_eventos com data_inicio="[AAAA-MM-DD HH:MM]" e data_fim="[AAAA-MM-DD HH:MM]", no fuso America/Bahia. Retorne o resultado da consulta para preparar a reunião sobre o jogador escolhido. Apenas consulte; aguarde minha confirmação antes de criar o evento ou enviar mensagem.
 ```
 
-A consulta acessa o Google Calendar. No modo livre, a orientação de
-aguardar confirmação faz parte do pedido ao agente; não é a mesma barreira
-programática do menu guiado. Confira o retorno antes de autorizar a criação.
+A consulta acessa o Google Calendar. O nome `listar_eventos` ativa a etapa
+em que somente essa ferramenta fica disponível ao Secretário. Informe os
+dois campos com datas ISO reais, sem os colchetes, para fixar o intervalo;
+uma tentativa de ampliar a consulta será recusada antes do acesso ao Google.
+O programa mostra o resultado após a validação, inclusive o intervalo e os
+compromissos que bloqueiam o horário. `COMPLETED` com `ferramentas: nenhuma`
+não demonstra consulta; nesse caso, a etapa fica incompleta.
+
+Confira o retorno antes de autorizar a criação em uma nova mensagem que
+peça `criar_evento` e informe os dados da reunião. Pedidos genéricos em
+linguagem natural não têm a mesma restrição automática desta etapa explícita.
 A ferramenta `criar_evento` já notifica pelo Telegram, portanto não peça
 uma segunda mensagem idêntica como outra etapa.
 
