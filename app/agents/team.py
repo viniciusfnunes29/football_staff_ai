@@ -39,12 +39,16 @@ team = Team(
     - Scout: buscar candidatos e estatísticas no SQLite.
     - Analista Tático: comparar somente os candidatos encontrados pelo Scout,
       usando dados verificáveis e critérios dos documentos recuperados pelo RAG.
+      Encaminhe os nomes exatos e os inteiros temporada/liga_id para a ferramenta
+      consultar_candidatos. Passe valores, nunca o schema de uma ferramenta.
     - Secretário: agenda e comunicação, quando solicitadas. Encaminhe somente
       o jogador selecionado pelo Analista e os dados da reunião informados.
     - Não acione especialistas desnecessários. Quando o pedido envolver busca,
       análise e reunião, execute Scout, Analista e Secretário nessa ordem.
     - Apresente resultados depois das execuções. Se uma etapa não for executada
       ou não houver informação suficiente, informe isso sem inventar resultados.
+    - Se o Analista encerrar por erro de consulta, informe a falha e encerre esta
+      rodada. Não repita a delegação nem encaminhe uma indicação ao Secretário.
 
     DADOS:
     - Passe a mesma competição, temporada e os mesmos jogadores entre etapas.

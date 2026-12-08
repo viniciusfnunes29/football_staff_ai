@@ -167,6 +167,20 @@ informada por você e apresente a reunião proposta antes da confirmação.
 Assim, uma falha na primeira etapa não fica escondida dentro de um pedido
 que também exige análise e agendamento.
 
+O Scout mantém as ferramentas de busca. O Analista recebe uma ferramenta
+mais específica, `consultar_candidatos`, com três parâmetros: a lista de
+`nomes`, a `temporada` e a `liga_id`. Ela consulta de uma vez os candidatos
+indicados e exige nomes completos iguais aos do banco, ignorando acentos
+e maiúsculas. Nomes ausentes e homônimos são informados, sem substituir
+candidatos ou somar passagens por clubes.
+
+Se o modelo enviar descrições de tipos no lugar de valores, a consulta
+falha com orientação para corrigir os argumentos. Dois erros de argumentos
+sem uma consulta bem-sucedida encerram a execução do Analista. O terminal
+identifica ferramentas com erro e deixa a análise incompleta quando as
+falhas de consulta não forem recuperadas. `COMPLETED` informa o término
+do agente; por si só, não confirma que a consulta funcionou.
+
 O fluxo guiado continua coordenado por Python: executa Scout e Analista,
 mas chama a agenda diretamente. Ele não demonstra a delegação do Manager
 nem uma execução do agente Secretário. O modo livre pode exigir mais

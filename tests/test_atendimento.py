@@ -22,15 +22,15 @@ def texto(conteudo):
     return {"role": "assistant", "content": conteudo}
 
 
-def chamada(nome, **argumentos):
+def chamada(nome_ferramenta, **argumentos):
     return {
         "role": "assistant", "content": "",
-        "tool_calls": [{"function": {"name": nome, "arguments": argumentos}}],
+        "tool_calls": [{"function": {"name": nome_ferramenta, "arguments": argumentos}}],
     }
 
 
 @contextlib.contextmanager
-def equipe_simulada(mensagens, *, secretaria=False, retorno_tool="Jogador A"):
+def equipe_simulada(mensagens, *, secretaria=False, retorno_tool="Jogador A", banco_tipado=False):
     """Team, Agent e SDK reais; HTTP controlado, banco temporário e rede bloqueada."""
     pendentes = list(mensagens)
     requisicoes = []
@@ -38,6 +38,10 @@ def equipe_simulada(mensagens, *, secretaria=False, retorno_tool="Jogador A"):
     nome_tool = "criar_evento" if secretaria else "consultar_sqlite_teste"
     nome = "Secretário" if secretaria else "Scout"
     identificador = "secretary_football" if secretaria else "scouting_football"
+    if banco_tipado:
+        nome_tool = "consultar_jogador"
+        nome = "Analista Tático"
+        identificador = "analyst_football"
 
     def responder(request):
         payload = json.loads(request.content)
@@ -69,10 +73,17 @@ def equipe_simulada(mensagens, *, secretaria=False, retorno_tool="Jogador A"):
         acoes.append(nome_tool)
         return retorno_tool
 
+    @tool(name="consultar_jogador")
+    def consulta_tipificada(nome: str, temporada: int, liga_id: int) -> str:
+        """Consulta um candidato do teste, com argumentos validados pelo Agno."""
+        acoes.append((nome, temporada, liga_id))
+        return retorno_tool
+
     with tempfile.TemporaryDirectory() as pasta:
         banco = SqliteDb(db_file=str(Path(pasta) / "atendimento-test.db"))
         membro = Agent(
-            id=identificador, name=nome, model=modelo(), tools=[ferramenta_local],
+            id=identificador, name=nome, model=modelo(),
+            tools=[consulta_tipificada if banco_tipado else ferramenta_local],
             telemetry=False,
         )
         equipe = Team(
@@ -162,6 +173,103 @@ class AtendimentoTests(unittest.TestCase):
         self.assertIn("Retorno da ferramenta criar_evento:", saida.getvalue())
         self.assertIn(retorno, saida.getvalue())
         self.assertNotIn("Notificação Telegram confirmada", saida.getvalue())
+
+    def test_failed_database_calls_block_the_recommendation_without_restarting_session(self):
+        mensagens = [
+            chamada("delegate_task_to_member", member_id="analyst_football", task="Compare"),
+            chamada("consultar_jogador", nome={"type": "string"}, temporada={"type": "integer"}, liga_id=71),
+            chamada("consultar_jogador", nome=["Jogador A", "Jogador B"], temporada=2024, liga_id=71),
+            texto("Escolhi o Jogador A sem conseguir consultar."),
+            texto("Recomendo o Jogador A como resultado concluído."),
+        ]
+        with equipe_simulada(mensagens, banco_tipado=True) as (equipe, requisicoes, acoes, saida):
+            resultado = executar_atendimento(equipe, "Compare os candidatos", "u", "s")
+
+        self.assertFalse(resultado.concluido)
+        self.assertFalse(resultado.reiniciar_sessao)
+        self.assertEqual(resultado.agentes, ("Analista Tático",))
+        self.assertEqual(acoes, [])
+        self.assertEqual(len(requisicoes), 5)
+        self.assertIn("Análise incompleta", saida.getvalue())
+        self.assertIn("consultar_jogador [erro]", saida.getvalue())
+        self.assertNotIn("Recomendo o Jogador A", saida.getvalue())
+        self.assertNotIn("Resposta do Manager:", saida.getvalue())
+
+    def test_corrected_call_for_the_same_candidate_can_complete_with_an_explicit_warning(self):
+        mensagens = [
+            chamada("delegate_task_to_member", member_id="analyst_football", task="Compare"),
+            chamada("consultar_jogador", nome="Jogador A", temporada={"type": "integer"}, liga_id=71),
+            chamada("consultar_jogador", nome="Jogador A", temporada=2024, liga_id=71),
+            texto("O banco retornou os dados do Jogador A."),
+            texto("A análise usa os dados consultados do Jogador A."),
+        ]
+        with equipe_simulada(mensagens, banco_tipado=True) as (equipe, requisicoes, acoes, saida):
+            resultado = executar_atendimento(equipe, "Compare os candidatos", "u", "s")
+
+        self.assertTrue(resultado.concluido)
+        self.assertFalse(resultado.reiniciar_sessao)
+        self.assertEqual(acoes, [("Jogador A", 2024, 71)])
+        self.assertEqual(len(requisicoes), 5)
+        conteudo = saida.getvalue()
+        self.assertIn("parâmetros corrigidos", conteudo)
+        self.assertIn("consultar_jogador [erro]", conteudo)
+        self.assertIn("consultar_jogador [sem erro de chamada]", conteudo)
+        self.assertLess(conteudo.index("Atenção:"), conteudo.index("Resposta do Manager:"))
+        self.assertIn("A análise usa os dados consultados", conteudo)
+
+    def test_a_different_candidate_does_not_recover_the_failed_query(self):
+        mensagens = [
+            chamada("delegate_task_to_member", member_id="analyst_football", task="Compare"),
+            chamada("consultar_jogador", nome="Jogador A", temporada={"type": "integer"}, liga_id=71),
+            chamada("consultar_jogador", nome="Jogador B", temporada=2024, liga_id=71),
+            texto("Só consegui consultar o Jogador B."),
+            texto("Todos foram comparados e recomendo o Jogador B."),
+        ]
+        with equipe_simulada(mensagens, banco_tipado=True) as (equipe, requisicoes, acoes, saida):
+            resultado = executar_atendimento(equipe, "Compare A e B", "u", "s")
+
+        self.assertFalse(resultado.concluido)
+        self.assertFalse(resultado.reiniciar_sessao)
+        self.assertEqual(acoes, [("Jogador B", 2024, 71)])
+        self.assertEqual(len(requisicoes), 5)
+        self.assertIn("Análise incompleta", saida.getvalue())
+        self.assertIn("consultar_jogador [sem erro de chamada]", saida.getvalue())
+        self.assertNotIn("Todos foram comparados", saida.getvalue())
+
+    def test_a_different_season_does_not_recover_the_failed_query(self):
+        mensagens = [
+            chamada("delegate_task_to_member", member_id="analyst_football", task="Compare"),
+            chamada("consultar_jogador", nome="Jogador A", temporada=2024, liga_id={"type": "integer"}),
+            chamada("consultar_jogador", nome="Jogador A", temporada=2023, liga_id=71),
+            texto("Consultei outra temporada."),
+            texto("Recomendo o Jogador A para a comparação solicitada."),
+        ]
+        with equipe_simulada(mensagens, banco_tipado=True) as (equipe, requisicoes, acoes, saida):
+            resultado = executar_atendimento(equipe, "Compare em 2024", "u", "s")
+
+        self.assertFalse(resultado.concluido)
+        self.assertEqual(acoes, [("Jogador A", 2023, 71)])
+        self.assertEqual(len(requisicoes), 5)
+        self.assertIn("Análise incompleta", saida.getvalue())
+        self.assertNotIn("Recomendo o Jogador A", saida.getvalue())
+
+    def test_legacy_database_error_string_is_not_treated_as_player_data(self):
+        mensagens = [
+            chamada("delegate_task_to_member", member_id="analyst_football", task="Compare"),
+            chamada("consultar_jogador", nome="Jogador A", temporada=2024, liga_id=71),
+            texto("A consulta terminou."),
+            texto("Recomendo o Jogador A apesar da falha do banco."),
+        ]
+        with equipe_simulada(
+            mensagens, banco_tipado=True, retorno_tool="Erro na consulta ao banco: indisponível",
+        ) as (equipe, requisicoes, acoes, saida):
+            resultado = executar_atendimento(equipe, "Compare em 2024", "u", "s")
+
+        self.assertFalse(resultado.concluido)
+        self.assertEqual(acoes, [("Jogador A", 2024, 71)])
+        self.assertEqual(len(requisicoes), 4)
+        self.assertIn("consultar_jogador [erro]", saida.getvalue())
+        self.assertNotIn("Recomendo o Jogador A", saida.getvalue())
 
 
 if __name__ == "__main__":
