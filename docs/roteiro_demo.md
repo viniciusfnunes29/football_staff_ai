@@ -93,9 +93,9 @@ análise da comissão.
 Escolha **4 — Agendar última recomendação**. Informe uma data futura no
 formato `AAAA-MM-DD HH:MM`, a duração e confira o resumo antes de confirmar.
 
-Essa operação reutiliza o resultado anterior e chama as ferramentas de
-agenda e mensagem disponíveis ao Secretário. O fluxo guiado faz essa
-chamada diretamente, sem pedir outra decisão ao modelo.
+Após a confirmação, o fluxo guiado executa o agente Secretário, que chama
+`criar_evento` com os dados da reunião já aprovados no terminal. A ferramenta
+verifica conflitos, cria o evento e envia a notificação pelo Telegram.
 
 Mostre:
 
@@ -112,8 +112,8 @@ essa falha parcial e confira a agenda antes de repetir.
 
 | Requisito | Evidência apresentada |
 | --- | --- |
-| Agno | Criação e execução dos agentes Scout e Analista. |
-| Multiagentes | Dois agentes com papéis diferentes em um fluxo coordenado por Python. |
+| Agno | Execução de Scout, Analista e Secretário. |
+| Multiagentes | Três agentes com papéis diferentes em um fluxo coordenado por Python. |
 | RAG | Recuperação de trechos que entram na resposta e na análise. |
 | Banco de dados | Consulta às estatísticas do SQLite. |
 | Tools | Chamada da ferramenta de consulta pelo Scout e uso das integrações de Calendar/Telegram. |
@@ -124,9 +124,8 @@ apresentação usa a demonstração guiada.
 
 ## Ensaio do Manager e dos três especialistas
 
-Para demonstrar a delegação do Manager e a participação do agente
-Secretário, use o atendimento livre. A opção 4 do menu guiado chama as
-funções de agenda diretamente e não executa esse agente.
+Use o atendimento livre para demonstrar a delegação do Manager aos
+especialistas. No menu guiado, a opção 4 executa o Secretário após confirmação.
 
 Antes de enviar uma tarefa longa à comissão, confira uma chamada de tool:
 
