@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -41,9 +42,25 @@ def get_calendar_service():
     if not credentials or not credentials.valid:
 
         if credentials and credentials.expired and credentials.refresh_token:
-            credentials.refresh(Request())
+            try:
+                credentials.refresh(Request())
+            except RefreshError as error:
+                autorizacao_invalida = any(
+                    isinstance(detalhe, dict)
+                    and detalhe.get("error") == "invalid_grant"
+                    for detalhe in error.args
+                )
+                if not autorizacao_invalida:
+                    raise
 
-        else:
+                # Só substitui o arquivo depois que o novo consentimento concluir.
+                credentials = None
+                print(
+                    "Google Calendar: a autorização salva expirou ou foi revogada. "
+                    "Conclua a nova autorização no navegador para continuar."
+                )
+
+        if not credentials or not credentials.valid:
             if not CREDENTIALS_FILE.exists():
                 raise FileNotFoundError(
                     "Arquivo credentials.json não encontrado."
@@ -53,7 +70,7 @@ def get_calendar_service():
                 str(CREDENTIALS_FILE), SCOPES
             )
 
-            credentials = flow.run_local_server(port=0)
+            credentials = flow.run_local_server(port=0, prompt="consent")
 
         TOKEN_FILE.write_text(
             credentials.to_json(),
@@ -129,18 +146,28 @@ def listar_eventos(data_inicio: str, data_fim: str) -> str:
         ).execute()
 
         eventos = resultado.get("items", [])
+        intervalo = (
+            f"Intervalo consultado: {inicio.strftime('%Y-%m-%d %H:%M')} "
+            f"até {fim.strftime('%Y-%m-%d %H:%M')} | Fuso: {TIMEZONE}"
+        )
 
         if not eventos:
-            return "Nenhum compromisso encontrado nesse período."
+            return f"{intervalo}\nNenhum compromisso encontrado nesse período."
 
-        resposta = ["Compromissos encontrados:"]
+        resposta = [intervalo, "Compromissos encontrados:"]
 
         for evento in eventos:
             horario = format_event_time(evento)
+            if evento.get("status") == "cancelled":
+                situacao = "cancelado; não bloqueia o horário"
+            elif evento.get("transparency") == "transparent":
+                situacao = "transparente; não bloqueia o horário"
+            else:
+                situacao = "bloqueia o horário"
 
             resposta.append(
                 f"- {horario} | {evento.get('summary', 'Sem título')} "
-                f"| ID: {evento.get('id')}"
+                f"| ID: {evento.get('id')} | {situacao}"
             )
 
         return "\n".join(resposta)
@@ -149,7 +176,8 @@ def listar_eventos(data_inicio: str, data_fim: str) -> str:
         return f"Erro: {error}"
 
     except HttpError as error:
-        return f"Erro na consulta ao Google Calendar: {error}"
+        status = getattr(error.resp, "status", "indisponível")
+        return f"Erro na consulta ao Google Calendar: HTTP {status}."
 
 
 # CRIAR EVENTO ================================================
@@ -440,3 +468,4 @@ def cancelar_evento(event_id: str) -> str:
 
     except FileNotFoundError as error:
         return f"Erro: {error}"
+

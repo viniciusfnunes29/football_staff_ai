@@ -25,7 +25,7 @@ knowledge = Knowledge(
 )
 
 
-def ingest_documents():
+def ingest_documents(atualizar: bool = False):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
 
@@ -34,11 +34,15 @@ def ingest_documents():
             f"Pasta de documentos não encontrada: {DOCUMENTS_DIR}"
         )
 
-    print("Iniciando ingestão dos documentos...")
+    if atualizar:
+        print("Atualizando documentos no índice existente...")
+    else:
+        print("Iniciando ingestão; documentos já indexados serão preservados...")
 
     knowledge.insert(
         path=str(DOCUMENTS_DIR),
-        skip_if_exists=True
+        upsert=True,
+        skip_if_exists=not atualizar,
     )
 
     print("Ingestão finalizada.")

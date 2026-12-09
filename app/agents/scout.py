@@ -1,5 +1,5 @@
 from agno.agent import Agent
-from agno.models.ollama import Ollama
+from app.agents.model import criar_modelo
 from app.database.agno_storage import agno_db
 from app.database.player_database import buscar_jogadores, consultar_jogador
 
@@ -13,11 +13,7 @@ agent = Agent(
     name="Scout",
     role="Identifica, avalia e compara jogadores para possíveis contratações.",
 
-    model=Ollama(
-        id="qwen2.5:7b",
-        host="http://localhost:11434",
-        api_key=None
-    ),
+    model=criar_modelo(),
     tools=[buscar_jogadores, consultar_jogador],
     db=agno_db,
     add_history_to_context=True,

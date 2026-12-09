@@ -2,9 +2,10 @@
 import sqlite3
 import unicodedata
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Annotated, Optional, Tuple
 
 from agno.run import RunContext
+from pydantic import Field
 
 
 # CONFIGURAÇÕES ================================================
@@ -27,6 +28,10 @@ def executar_consulta(sql: str, parametros: tuple = ()):
 
     conexao = sqlite3.connect(DB_PATH)
     conexao.row_factory = sqlite3.Row
+    conexao.create_function(
+        "normalizar", 1, lambda valor: normalizar_texto(valor or ""),
+        deterministic=True,
+    )
 
     try:
         return conexao.execute(sql, parametros).fetchall()
@@ -225,12 +230,12 @@ def buscar_jogadores(
         parametros.append(idade_maxima)
 
     if equipe.strip():
-        sql += " AND LOWER(t.name) LIKE ?"
-        parametros.append(f"%{equipe.lower().strip()}%")
+        sql += " AND normalizar(t.name) LIKE ?"
+        parametros.append(f"%{normalizar_texto(equipe.strip())}%")
 
     if nome.strip():
-        sql += " AND LOWER(p.name) LIKE ?"
-        parametros.append(f"%{nome.lower().strip()}%")
+        sql += " AND normalizar(p.name) LIKE ?"
+        parametros.append(f"%{normalizar_texto(nome.strip())}%")
 
     limite = max(1, min(limite, 30))
 
@@ -342,7 +347,7 @@ def consultar_jogador(
         JOIN teams t
             ON t.team_id = ps.team_id
 
-        WHERE LOWER(p.name) LIKE ?
+        WHERE normalizar(p.name) LIKE ?
           AND ps.season = ?
           AND ps.league_id = ?
 
@@ -353,7 +358,7 @@ def consultar_jogador(
     try:
         jogadores = executar_consulta(
             sql,
-            (f"%{nome.lower().strip()}%", temporada, liga_id)
+            (f"%{normalizar_texto(nome.strip())}%", temporada, liga_id)
         )
 
         if not jogadores:
@@ -377,3 +382,210 @@ def consultar_jogador(
 
     except FileNotFoundError as error:
         return str(error)
+
+
+def consultar_candidatos(
+    nomes: list[str],
+    temporada: Annotated[int, Field(strict=True)],
+    liga_id: Annotated[int, Field(strict=True)],
+    run_context: Optional[RunContext] = None,
+) -> str:
+    """Consulta de uma vez os candidatos que o Scout já identificou.
+
+    Args:
+        nomes: Lista de 1 a 5 nomes completos, como aparecem no resultado do Scout.
+        temporada: Ano inteiro da temporada solicitada, por exemplo 2024.
+        liga_id: ID inteiro da competição solicitada, por exemplo 71.
+
+    Os nomes são comparados por igualdade, ignorando acentos e maiúsculas.
+    Cada registro conserva seu ID e clube; homônimos não são mesclados.
+    """
+    if not isinstance(nomes, list) or not 1 <= len(nomes) <= 5:
+        raise ValueError("nomes precisa ser uma lista com 1 a 5 nomes de jogadores.")
+    if any(not isinstance(nome, str) or not nome.strip() for nome in nomes):
+        raise ValueError("Cada item de nomes precisa ser um texto não vazio.")
+
+    for campo, valor in (("temporada", temporada), ("liga_id", liga_id)):
+        if isinstance(valor, bool) or not isinstance(valor, int) or valor <= 0:
+            raise ValueError(f"{campo} precisa ser um número inteiro positivo.")
+
+    # O escopo fixado pela aplicação prevalece, mas nunca converte silenciosamente
+    # booleanos, frações ou descrições de tipos em IDs/anos.
+    dependencias = getattr(run_context, "dependencies", None) or {}
+    escopo = dependencias.get("football_scope")
+    if escopo is not None:
+        if not isinstance(escopo, dict):
+            raise ValueError("A dependência football_scope precisa ser um objeto.")
+        for campo in ("season", "league_id"):
+            valor = escopo.get(campo)
+            if isinstance(valor, bool) or not isinstance(valor, int) or valor <= 0:
+                raise ValueError(f"football_scope.{campo} precisa ser um inteiro positivo.")
+        temporada, liga_id = escopo["season"], escopo["league_id"]
+
+    solicitados = {}
+    for nome in nomes:
+        nome = nome.strip()
+        solicitados.setdefault(normalizar_texto(nome), nome)
+
+    marcadores = ", ".join("?" for _ in solicitados)
+    sql = f"""
+        SELECT
+            p.player_id,
+            p.name,
+            p.nationality,
+            COALESCE(ps.age, p.age) AS age,
+            t.name AS team,
+            ps.position,
+            ps.season,
+            ps.league_id,
+            ps.appearances,
+            ps.starts,
+            ps.minutes,
+            ps.rating,
+            ps.goals,
+            ps.assists,
+            ps.shots_total,
+            ps.shots_on,
+            ps.passes_total,
+            ps.passes_key,
+            ps.passes_accuracy,
+            ps.tackles_total,
+            ps.tackles_interceptions,
+            ps.duels_total,
+            ps.duels_won,
+            ps.dribbles_attempts,
+            ps.dribbles_success
+        FROM player_statistics ps
+        JOIN players p ON p.player_id = ps.player_id
+        JOIN teams t ON t.team_id = ps.team_id
+        WHERE ps.season = ?
+          AND ps.league_id = ?
+          AND normalizar(TRIM(p.name)) IN ({marcadores})
+        ORDER BY p.player_id, ps.minutes DESC, ps.team_id
+    """
+    registros = executar_consulta(sql, (temporada, liga_id, *solicitados))
+    por_nome = {nome: [] for nome in solicitados}
+    for registro in registros:
+        por_nome[normalizar_texto(registro["name"].strip())].append(registro)
+
+    resposta = [
+        f"Consulta dos candidatos | Competição ID: {liga_id} | Temporada: {temporada}",
+        "Cada registro conserva jogador, ID e clube. Passagens por clubes não são somadas.",
+    ]
+    for chave, nome in solicitados.items():
+        encontrados = por_nome[chave]
+        if not encontrados:
+            resposta.append(
+                f"Não encontrado: {nome}, na competição {liga_id}, temporada {temporada}."
+            )
+            continue
+        ids = sorted({registro["player_id"] for registro in encontrados})
+        if len(ids) > 1:
+            resposta.append(
+                f"Ambiguidade para {nome}: IDs {', '.join(str(valor) for valor in ids)}. "
+                "Confirme o ID e o clube do candidato; os homônimos estão separados abaixo."
+            )
+        resposta.extend(formatar_jogador(registro) for registro in encontrados)
+
+    resposta.append("Fonte: banco SQLite do Football Staff AI, alimentado pela API-Football.")
+    return "\n".join(resposta)
+
+
+def buscar_candidatos_demo(
+    posicao: str,
+    minutos_minimos: int = 900,
+    temporada: int = DEFAULT_SEASON,
+    liga_id: int = DEFAULT_LEAGUE_ID,
+    limite: int = 3,
+) -> list[dict]:
+    """Retorna candidatos distintos para a demonstração guiada.
+
+    A lista é uma triagem por nota média, não uma classificação de adequação
+    tática. Para cada jogador, conserva a passagem elegível com mais minutos
+    na competição/temporada solicitadas. Não soma estatísticas de clubes.
+    Os IDs permanecem disponíveis para validar a escolha do Analista.
+    """
+    if not isinstance(posicao, str) or not posicao.strip():
+        raise ValueError("Informe a posição que deseja avaliar.")
+    categoria = normalizar_posicao(posicao)
+    if categoria not in {"goalkeeper", "defender", "midfielder", "attacker"}:
+        raise ValueError(
+            "Posição não reconhecida. Use goleiro, zagueiro, lateral, "
+            "volante, meia, atacante, centroavante ou ponta."
+        )
+
+    for nome, valor in (
+        ("minutos_minimos", minutos_minimos),
+        ("temporada", temporada),
+        ("liga_id", liga_id),
+        ("limite", limite),
+    ):
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ValueError(f"{nome} precisa ser um número inteiro.")
+    if minutos_minimos < 0:
+        raise ValueError("O mínimo de minutos não pode ser negativo.")
+    if temporada <= 0 or liga_id <= 0:
+        raise ValueError("Temporada e competição precisam ser positivas.")
+    if not 1 <= limite <= 30:
+        raise ValueError("O limite de candidatos deve estar entre 1 e 30.")
+
+    sql = """
+        WITH passagens AS (
+            SELECT
+                p.player_id,
+                ps.team_id,
+                p.name,
+                p.nationality,
+                COALESCE(ps.age, p.age) AS age,
+                t.name AS team,
+                ps.position,
+                ps.season,
+                ps.league_id,
+                ps.appearances,
+                ps.starts,
+                ps.minutes,
+                ps.rating,
+                ps.goals,
+                ps.assists,
+                ps.shots_total,
+                ps.shots_on,
+                ps.passes_total,
+                ps.passes_key,
+                ps.passes_accuracy,
+                ps.tackles_total,
+                ps.tackles_interceptions,
+                ps.duels_total,
+                ps.duels_won,
+                ps.dribbles_attempts,
+                ps.dribbles_success,
+                ROW_NUMBER() OVER (
+                    PARTITION BY ps.player_id
+                    ORDER BY ps.minutes DESC, ps.rating DESC, ps.team_id ASC
+                ) AS ordem_passagem
+            FROM player_statistics ps
+            JOIN players p ON p.player_id = ps.player_id
+            JOIN teams t ON t.team_id = ps.team_id
+            WHERE ps.season = ?
+              AND ps.league_id = ?
+              AND LOWER(ps.position) = ?
+              AND COALESCE(ps.minutes, 0) >= ?
+        )
+        SELECT * FROM passagens
+        WHERE ordem_passagem = 1
+        ORDER BY
+            CASE WHEN rating IS NULL THEN 1 ELSE 0 END,
+            rating DESC,
+            minutes DESC,
+            player_id ASC
+        LIMIT ?
+    """
+    registros = executar_consulta(
+        sql, (temporada, liga_id, categoria, minutos_minimos, limite)
+    )
+    candidatos = []
+    for registro in registros:
+        candidato = dict(registro)
+        candidato.pop("ordem_passagem")
+        candidatos.append(candidato)
+    return candidatos
+

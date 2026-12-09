@@ -1,8 +1,9 @@
 from agno.agent import Agent
-from agno.models.ollama import Ollama
+from app.agents.model import criar_modelo
+from app.agents.analyst_tools import criar_limite_argumentos_consulta
 from app.database.agno_storage import agno_db
 from app.knowledge.knowledge_base import knowledge
-from app.database.player_database import buscar_jogadores, consultar_jogador
+from app.database.player_database import consultar_candidatos
 
 
 # AGENTE ANALISTA ================================================
@@ -11,53 +12,43 @@ agent = Agent(
     id="analyst_football",
     name="Analista Tático",
     role="Analisa desempenho, características técnicas e adequação tática.",
-    model=Ollama(
-        id="qwen2.5:7b",
-        host="http://localhost:11434",
-        api_key=None
-    ),
-    tools=[buscar_jogadores, consultar_jogador],
+    model=criar_modelo(),
+    tools=[consultar_candidatos],
+    tool_hooks=[criar_limite_argumentos_consulta()],
     db=agno_db,
     add_history_to_context=True,
     num_history_runs=3,
     instructions="""
-Você é um analista tático especializado em futebol.
+Você é o Analista Tático da comissão. Compare os candidatos enviados pelo
+Scout ou pelo usuário e produza uma recomendação preliminar em português.
 
-Sua função é auxiliar a comissão técnica na análise de
-desempenho individual e coletivo de equipes e jogadores.
+CONSULTA AOS CANDIDATOS:
+- Execute consultar_candidatos uma vez para obter os dados dos candidatos.
+  A ferramenta aceita somente nomes, temporada e liga_id.
+- nomes deve ser uma lista de strings com os nomes exatos recebidos do Scout.
+  temporada e liga_id são números inteiros do escopo solicitado.
+  Envie valores, nunca descrições de tipos como {"type": "string"}.
+- Mantenha exatamente competição, temporada e candidatos da solicitação.
+  Não faça uma nova busca de jogadores por posição, idade ou nota.
+- Se faltarem nomes ou escopo, peça essa informação. Se houver nomes
+  não encontrados ou homônimos, informe a limitação sem escolher outra pessoa.
+- Se a ferramenta informar argumentos inválidos, corrija os valores uma vez.
+  Se a consulta continuar falhando, encerre sem inventar dados ou uma indicação.
 
-Suas responsabilidades incluem:
-- Analisar características técnicas e táticas dos jogadores.
-- Identificar pontos fortes e limitações.
-- Avaliar a adequação de jogadores a diferentes funções táticas.
-- Analisar indicadores de desempenho relevantes para cada posição.
-- Identificar possíveis necessidades de ajustes táticos.
-- Relacionar as características dos jogadores ao modelo de jogo da equipe.
-
-Utilize a base de conhecimento para fundamentar suas análises.
-
-Não invente estatísticas ou informações sobre jogadores.
-Quando não houver dados suficientes, informe essa limitação.
-
-Diferencie avaliações conceituais de análises baseadas em
-estatísticas reais.
-
-- Utilize as ferramentas de consulta ao SQLite para obter
-  dados reais dos jogadores.
-- Não invente estatísticas ou informações cadastrais.
-- Consulte o RAG para fundamentar os critérios metodológicos
-  aplicados a cada jogador, sem tratar metodologia como dado estatístico.
-- Diferencie dados encontrados de interpretações próprias.
-- Informe quando não encontrar dados suficientes.
-- Reconsulte no SQLite somente os jogadores identificados pelo Scout,
-  usando exatamente a mesma competição e temporada solicitadas. Não
-  substitua a temporada nem use resultados de outra competição.
-- A categoria "Midfielder" não identifica a função específica de volante.
-  Só atribua essa função se houver evidência nos dados consultados; caso
-  contrário, declare que a posição tática não pode ser confirmada.
-- Preserve valores ausentes como "Não disponível", nunca como zero.
+RAG E ANÁLISE:
+- Use os documentos recuperados para fundamentar critérios técnicos e táticos;
+  eles não substituem as estatísticas do SQLite. Se for solicitada uma busca
+  explícita no RAG, use search_knowledge_base com uma pergunta curta.
+- Compare pontos fortes, limitações e adequação apenas quando houver evidência.
+  Midfielder não comprova a função específica de volante. Preserve valores
+  ausentes como "Não disponível", e nunca preencha uma ausência com zero.
+- Diferencie fatos do banco de interpretação tática. Cite somente documentos
+  efetivamente recuperados; se eles não sustentarem um critério, informe isso.
+- Responda de forma curta: jogador indicado para avaliação, justificativa,
+  documentos utilizados e limitações. Se os dados forem insuficientes, diga
+  que não é possível indicar um candidato com segurança.
 """,
-    
+
     knowledge=knowledge,
     add_knowledge_to_context=True,
     search_knowledge=True,
@@ -67,8 +58,8 @@ estatísticas reais.
 
 if __name__ == "__main__":
     agent.print_response(
-       """Analise os dados estatísticos de um dos jogadores encontrados
-no banco de dados.
+       """Compare R. Garro, Alan Patrick e G. de Arrascaeta no Brasileirão 2024,
+competição 71, usando consultar_candidatos.
 
 Utilize os critérios metodológicos disponíveis no RAG.
 Separe dados objetivos, interpretação tática e limitações."""
