@@ -7,7 +7,7 @@ import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from agno.db.sqlite import SqliteDb
@@ -213,21 +213,59 @@ class KnowledgeContextTests(unittest.TestCase):
 
 
 class DemoCalendarTests(unittest.TestCase):
+    @contextlib.contextmanager
+    def secretario_simulado(self, mensagem):
+        from app.agents.secretary import agent as secretario
+
+        with ollama_simulado([mensagem]) as (requisicoes, _, _), patch.multiple(
+            secretario, model=demo._modelo_demo(), db=demo._banco_agno(), telemetry=False,
+        ):
+            yield requisicoes
+
     def resultado(self):
         return demo.ResultadoDemonstracao(
             "volante", "midfielder", 71, 2024, "Jogador B", "Critério verificado",
             "Relatório", "Candidatos", "Jogador: Jogador B", candidato_id=2,
         )
 
-    def test_calendar_uses_validated_candidate_without_another_model_call(self):
-        with patch("app.tools.google_calendar.criar_evento", return_value="Evento confirmado") as criar:
+    def test_secretary_executes_confirmed_meeting_and_notifies_only_once(self):
+        chamada = {"function": {"name": "criar_evento", "arguments": {}}}
+        mensagem = {"role": "assistant", "content": "", "tool_calls": [chamada, chamada]}
+        service = Mock()
+        eventos = service.events.return_value
+        eventos.list.return_value.execute.return_value = {"items": []}
+        eventos.insert.return_value.execute.return_value = {
+            "id": "evento-teste", "summary": "Reunião técnica: avaliar Jogador B para volante",
+            "start": {"dateTime": "2099-12-01T14:00:00-03:00"},
+        }
+        with self.secretario_simulado(mensagem) as requisicoes, patch(
+            "app.tools.google_calendar.get_calendar_service", return_value=service,
+        ), patch(
+            "app.tools.google_calendar.enviar_mensagem_telegram", return_value="Erro de envio",
+        ) as notificar:
             retorno = demo.agendar_reuniao_da_demonstracao(
                 self.resultado(), "2099-12-01 14:00", duracao_minutos=90,
             )
-        self.assertEqual(retorno, "Evento confirmado")
-        self.assertIn("Jogador B", criar.call_args.kwargs["titulo"])
-        self.assertIn("(ID 2)", criar.call_args.kwargs["descricao"])
-        self.assertEqual(criar.call_args.kwargs["data_fim"], "2099-12-01 15:30")
+
+        self.assertEqual(len(requisicoes), 1)
+        self.assertEqual([t["function"]["name"] for t in requisicoes[0]["tools"]], ["criar_evento"])
+        eventos.list.assert_called_once()
+        eventos.insert.assert_called_once()
+        notificar.assert_called_once()
+        evento = eventos.insert.call_args.kwargs["body"]
+        self.assertEqual(evento["summary"], "Reunião técnica: avaliar Jogador B para volante")
+        self.assertIn("(ID 2)", evento["description"])
+        self.assertEqual(evento["start"]["dateTime"], "2099-12-01T14:00:00-03:00")
+        self.assertEqual(evento["end"]["dateTime"], "2099-12-01T15:30:00-03:00")
+        self.assertIn("ID: evento-teste", retorno)
+        self.assertIn("a notificação Telegram não foi confirmada", retorno)
+
+    def test_secretary_claim_without_tool_is_not_a_confirmed_booking(self):
+        mensagem = {"role": "assistant", "content": "Evento confirmado."}
+        with self.secretario_simulado(mensagem), patch("app.tools.google_calendar.criar_evento") as criar:
+            with self.assertRaisesRegex(RuntimeError, "não retornou um resultado válido"):
+                demo.agendar_reuniao_da_demonstracao(self.resultado(), "2099-12-01 14:00")
+            criar.assert_not_called()
 
     def test_past_date_and_invalid_duration_do_not_create_events(self):
         with patch("app.tools.google_calendar.criar_evento") as criar:

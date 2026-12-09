@@ -85,7 +85,7 @@ class GuidedMenuTests(unittest.TestCase):
             "Éverton Ribeiro", temporada=2024, liga_id=71
         )
 
-    def test_confirmed_schedule_reuses_selection_without_running_agents(self):
+    def test_confirmed_schedule_reuses_selection_without_repeating_recommendation(self):
         result = recomendacao()
         with patch(
             "builtins.input", side_effect=["2099-12-01 14:00", "", "sim"]

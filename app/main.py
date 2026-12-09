@@ -155,7 +155,7 @@ def agendar_ultima_recomendacao(resultado):
         print("\nFaça uma recomendação na opção 1 antes de agendar a reunião.")
         return
 
-    print("\nAgenda da comissão — ferramentas de Calendar e Telegram do Secretário")
+    print("\nAgenda da comissão — agente Secretário")
     print(f"Jogador avaliado: {resultado.candidato_selecionado}")
     data_inicio = input(
         "Data e hora na Bahia (AAAA-MM-DD HH:MM; Enter cancela): "
@@ -187,7 +187,7 @@ def agendar_ultima_recomendacao(resultado):
         return
 
     try:
-        print("\nVerificando conflitos e solicitando a criação do evento...")
+        print("\nSecretário: verificando conflitos e solicitando a criação do evento...")
         retorno = agendar_reuniao_da_demonstracao(
             resultado, data_inicio, duracao_minutos=duracao
         )

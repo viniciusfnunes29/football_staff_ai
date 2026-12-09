@@ -1,14 +1,11 @@
-"""Demonstração curta: Scout usa uma tool; Analista aplica o RAG.
-
-O Python coordena as etapas. O agendamento reutiliza as ferramentas do
-Secretário após a confirmação recebida pelo terminal, sem outra chamada ao LLM.
-"""
+"""Demonstração guiada com Scout, Analista e agendamento pelo Secretário."""
 
 import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from time import perf_counter
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -374,7 +371,7 @@ def responder_pergunta_tatica(user_id: str, session_id: str, pergunta: str) -> s
 def agendar_reuniao_da_demonstracao(
     resultado: ResultadoDemonstracao, data_inicio: str, duracao_minutos: int = 60,
 ) -> str:
-    from app.tools.google_calendar import criar_evento, parse_datetime
+    from app.tools.google_calendar import parse_datetime
 
     if (
         isinstance(duracao_minutos, bool)
@@ -386,7 +383,7 @@ def agendar_reuniao_da_demonstracao(
     if inicio <= datetime.now(inicio.tzinfo):
         raise ValueError("A reunião precisa ser marcada para uma data futura.")
     fim = inicio + timedelta(minutes=duracao_minutos)
-    return criar_evento(
+    dados_confirmados = dict(
         titulo=(
             f"Reunião técnica: avaliar {resultado.candidato_selecionado} "
             f"para {resultado.posicao_alvo}"
@@ -402,4 +399,26 @@ def agendar_reuniao_da_demonstracao(
             "Seleção preliminar para avaliação interna da comissão técnica."
         ),
     )
+
+    from app.agents.secretary import agent as secretario
+
+    resposta = secretario.run(
+        "A comissão confirmou o agendamento no terminal. Execute agora a ferramenta "
+        "criar_evento uma única vez, sem argumentos. A ferramenta já possui todos os "
+        "dados confirmados e cuida da notificação. Não responda apenas com um plano.",
+        session_id=f"football-staff-demo-secretario-{uuid4().hex}",
+        dependencies={"football_demo_meeting": dados_confirmados},
+        add_history_to_context=False,
+        stream=False,
+        debug_mode=False,
+    )
+    for chamada in resposta.tools or []:
+        if (
+            chamada.tool_name == "criar_evento"
+            and not chamada.tool_call_error
+            and isinstance(chamada.result, str)
+            and chamada.result.strip()
+        ):
+            return chamada.result
+    raise RuntimeError("O Secretário não retornou um resultado válido de criar_evento.")
 

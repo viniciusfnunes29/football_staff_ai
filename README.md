@@ -9,17 +9,18 @@ Tático recomenda um deles usando os dados e os documentos recuperados.
 
 | Requisito do trabalho | Como aparece no fluxo |
 | --- | --- |
-| Multiagentes | Scout e Analista Tático são agentes Agno com responsabilidades distintas, executados em sequência. |
+| Multiagentes | Scout e Analista Tático executam a recomendação. O Secretário executa o agendamento confirmado. |
 | Banco de dados | O Scout chama uma ferramenta que consulta o SQLite de jogadores. |
 | RAG | O programa recupera critérios dos documentos locais no Chroma e os fornece ao Analista. |
-| Tools | A consulta do Scout é uma tool do Agno; as ferramentas de agenda e mensagem executam ações reais quando confirmadas. |
+| Tools | O Scout chama a ferramenta de consulta. O Secretário chama `criar_evento` com os dados confirmados no terminal. |
 | Agenda e mensagens | A reunião é criada no Google Calendar e sua notificação é enviada ao chat Telegram configurado. |
 
 Na demonstração, o Python coordena as etapas. O Scout encerra sua execução
-após a ferramenta de consulta; o Analista faz uma seleção com justificativa
-e referências aos trechos recebidos. A agenda reutiliza diretamente as
-funções disponíveis ao Secretário, depois da confirmação no terminal.
-Não há uma chamada adicional ao modelo para redigir o agendamento.
+após a ferramenta de consulta e o Analista faz uma seleção com justificativa
+e referências aos trechos recebidos. Na opção 4, depois da confirmação no
+terminal, o Secretário chama `criar_evento` em uma execução separada. A
+ferramenta usa os dados confirmados e o menu mostra o retorno do Calendar
+e do Telegram.
 
 O caminho normal da recomendação usa duas chamadas ao modelo, sem o ciclo
 de delegação do Manager. O tempo depende do computador e do modelo; a
@@ -242,11 +243,10 @@ já verifica conflitos novamente e notifica o Telegram. A etapa de somente
 leitura descrita aqui é acionada especificamente pelo nome `listar_eventos`;
 ela não é um classificador geral de permissões em linguagem natural.
 
-O fluxo guiado continua coordenado por Python: executa Scout e Analista,
-mas chama a agenda diretamente. Ele não demonstra a delegação do Manager
-nem uma execução do agente Secretário. O modo livre pode exigir mais
-chamadas ao modelo, e o tempo depende do ambiente. `OLLAMA_MODEL` e
-`OLLAMA_HOST` configuram o modelo e o servidor usados nos dois modos.
+O Python coordena os três agentes no fluxo guiado. A delegação feita pelo
+Manager pode ser demonstrada no modo livre. O tempo depende do ambiente.
+`OLLAMA_MODEL` e `OLLAMA_HOST` configuram o modelo e o servidor usados
+nos dois modos.
 
 ### Se aparecer JSON de delegação sem execução
 

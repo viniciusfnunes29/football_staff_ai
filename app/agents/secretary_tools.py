@@ -1,11 +1,11 @@
-"""Ferramentas e verificação da consulta de agenda feita pelo Secretário."""
+"""Ferramentas de agenda e validação da consulta feita pelo Secretário."""
 
 from agno.exceptions import StopAgentRun
 from agno.tools import tool
 
 
 def ferramentas_secretario(run_context):
-    """Na fase de consulta, disponibiliza somente a leitura do calendário."""
+    """Restringe as ferramentas à operação autorizada em cada etapa."""
     from app.tools.google_calendar import (
         cancelar_evento,
         criar_evento,
@@ -16,6 +16,22 @@ def ferramentas_secretario(run_context):
     from app.tools.telegram import enviar_mensagem_telegram
 
     dependencias = run_context.dependencies or {}
+    reuniao = dependencias.get("football_demo_meeting")
+    if reuniao is not None:
+        dados_confirmados = dict(reuniao)
+        tentou_criar = False
+
+        @tool(name="criar_evento", stop_after_tool_call=True)
+        def criar_reuniao_confirmada() -> str:
+            """Cria a reunião confirmada no terminal e notifica o Telegram uma vez."""
+            nonlocal tentou_criar
+            if tentou_criar:
+                raise StopAgentRun("A criação já foi solicitada nesta execução.")
+            tentou_criar = True
+            return criar_evento(**dados_confirmados)
+
+        return [criar_reuniao_confirmada]
+
     if dependencias.get("football_calendar_read_only") is not True:
         return [criar_evento, listar_eventos, cancelar_evento, editar_evento, enviar_mensagem_telegram]
 
